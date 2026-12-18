@@ -57,6 +57,8 @@ export interface PlayerRoundState {
   isRiichi: boolean;
   ippatsuEligible: boolean;
   tempFuriten: boolean;
+  /** 立直后错过荣和张导致的永久振听（持续至本局结束） */
+  riichiFuriten: boolean;
   forbiddenDiscardKinds: number[];
   /** 宫永咲【对子成面】本局已触发次数（最多 3 次）与冷却巡数 */
   sakiTripletTriggers: number;
@@ -102,6 +104,13 @@ export interface SelfKanOption {
 
 export type RoundPhase = 'awaiting_discard' | 'awaiting_call' | 'round_over' | 'match_over';
 
+export interface TenpaiHandReveal {
+  seatIndex: number;
+  hand: TileInstance[];
+  melds: OpenMeld[];
+  waits: number[];
+}
+
 export interface RoundResult {
   type: 'tsumo' | 'ron' | 'draw';
   winnerIndex: number | null;
@@ -115,6 +124,10 @@ export interface RoundResult {
   baseWinPoints: number;
   pointDeltas: [number, number, number, number];
   tenpaiSeats: number[];
+  /** 荒牌流局时的听牌亮牌数据 */
+  tenpaiHands?: TenpaiHandReveal[];
+  /** 途中流局原因（如四杠散了） */
+  abortiveReason?: string;
   doraIndicators: TileInstance[];
   uraDoraIndicators: TileInstance[];
   dealerContinues: boolean;
@@ -122,7 +135,7 @@ export interface RoundResult {
 
 export interface MatchState {
   rules: RoomRules;
-  roundWind: 'east' | 'south';
+  roundWind: 'east' | 'south' | 'west';
   roundNumber: number;
   honba: number;
   riichiSticks: number;
@@ -150,6 +163,8 @@ export interface MatchState {
   lastAnnouncement: { seatIndex: number; text: string; seq: number } | null;
   lastCutIn: SuperpowerCutIn | null;
   lastResult: RoundResult | null;
+  /** 终局原因标签（正常完局 / 击飞终局 / 南入决胜 / 西入决胜等） */
+  matchEndReason?: string;
 }
 
 const WIND_ORDER: SeatWind[] = ['east', 'south', 'west', 'north'];
@@ -230,7 +245,7 @@ export function getPublicVisibleCounts(state: MatchState): number[] {
 }
 
 export function isPlayerFuriten(player: PlayerRoundState): boolean {
-  if (player.tempFuriten) return true;
+  if (player.tempFuriten || player.riichiFuriten) return true;
   const waits = getTenpaiWaits(player.hand, player.melds);
   if (waits.length === 0) return false;
   const discardedKinds = new Set(player.discards.map((d) => d.tile.kind));
@@ -443,6 +458,7 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     isRiichi: false,
     ippatsuEligible: false,
     tempFuriten: false,
+    riichiFuriten: false,
     forbiddenDiscardKinds: [] as number[],
     sakiTripletTriggers: 0,
     sakiTripletCooldown: 0,
@@ -476,6 +492,7 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     lastAnnouncement: null,
     lastCutIn: null,
     lastResult: null,
+    matchEndReason: undefined,
   });
 }
 
@@ -511,7 +528,9 @@ export function dealRound(base: MatchState): MatchState {
 
   // 天江衣【海底领域】：东 4 局与南 4 局（含连庄）自动必定发动
   const koromoIdx =
-    base.rules.enableSuperpowers && base.roundNumber === 4
+    base.rules.enableSuperpowers &&
+    base.roundNumber === 4 &&
+    (base.roundWind === 'east' || base.roundWind === 'south')
       ? base.players.findIndex((p) => p.character.id === 'koromo')
       : -1;
   const haiteiDomainOwner = koromoIdx !== -1 ? koromoIdx : null;
@@ -608,6 +627,7 @@ export function dealRound(base: MatchState): MatchState {
     isRiichi: false,
     ippatsuEligible: false,
     tempFuriten: false,
+    riichiFuriten: false,
     forbiddenDiscardKinds: [] as number[],
     sakiTripletTriggers: 0,
     sakiTripletCooldown: 0,
@@ -663,9 +683,17 @@ function clearAllIppatsu(
 
 function finishWithExhaustiveDraw(state: MatchState): MatchState {
   const tenpaiSeats: number[] = [];
+  const tenpaiHands: TenpaiHandReveal[] = [];
   for (let i = 0; i < 4; i++) {
-    if (getTenpaiWaits(state.players[i].hand, state.players[i].melds).length > 0) {
+    const waits = getTenpaiWaits(state.players[i].hand, state.players[i].melds);
+    if (waits.length > 0) {
       tenpaiSeats.push(i);
+      tenpaiHands.push({
+        seatIndex: i,
+        hand: sortTiles(state.players[i].hand),
+        melds: state.players[i].melds,
+        waits,
+      });
     }
   }
 
@@ -702,9 +730,39 @@ function finishWithExhaustiveDraw(state: MatchState): MatchState {
       baseWinPoints: 0,
       pointDeltas: deltas,
       tenpaiSeats,
+      tenpaiHands,
       doraIndicators: getActiveDoraIndicators(state),
       uraDoraIndicators: [],
       dealerContinues: tenpaiSeats.includes(state.dealerIndex),
+    },
+  };
+}
+
+/** 途中流局（例如两家及以上合计开出 4 杠触发「四杠散了」） */
+function finishWithAbortiveDraw(state: MatchState, reason: string): MatchState {
+  return {
+    ...state,
+    phase: 'round_over',
+    lastDiscard: null,
+    pendingCallOffer: null,
+    lastResult: {
+      type: 'draw',
+      winnerIndex: null,
+      loserIndex: null,
+      winTile: null,
+      winningHand: [],
+      winningMelds: [],
+      yaku: [],
+      totalHan: 0,
+      tierLabel: reason,
+      baseWinPoints: 0,
+      pointDeltas: [0, 0, 0, 0],
+      tenpaiSeats: [],
+      tenpaiHands: [],
+      abortiveReason: reason,
+      doraIndicators: getActiveDoraIndicators(state),
+      uraDoraIndicators: [],
+      dealerContinues: true,
     },
   };
 }
@@ -975,6 +1033,16 @@ function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
 
 /** 摸牌（严格按超能力优先级栈调度：海底必和 / 恶听必摸 / 透华一发 / 海底压制 / 咲对子成面 / 久逆境 / 和牌效） */
 export function drawForNextSeat(state: MatchState, nextSeatIndex: number): MatchState {
+  // 四杠散了：若 2 家及以上合计开出 4 杠，且第 4 杠后的切牌未被荣和，立刻途中流局
+  if (state.totalKans >= 4) {
+    const distinctKanPlayers = state.players.filter((pl) =>
+      pl.melds.some((m) => m.type === 'daiminkan' || m.type === 'ankan' || m.type === 'kakan'),
+    ).length;
+    if (distinctKanPlayers >= 2) {
+      return finishWithAbortiveDraw(state, '四杠散了（途中流局）');
+    }
+  }
+
   if (state.liveWall.length === 0) {
     return finishWithExhaustiveDraw(state);
   }
@@ -1491,9 +1559,11 @@ export function skipCallOffer(state: MatchState, seatIndex: number): MatchState 
   ];
 
   if (seatOpt?.canRon) {
+    const targetPlayer = nextPlayers[seatIndex];
     nextPlayers[seatIndex] = {
-      ...nextPlayers[seatIndex],
+      ...targetPlayer,
       tempFuriten: true,
+      riichiFuriten: targetPlayer.isRiichi ? true : targetPlayer.riichiFuriten,
     };
   }
 
@@ -1718,18 +1788,98 @@ export function decideAiAction(state: MatchState): AiDecision {
   };
 }
 
+export interface FinalStandingRow {
+  player: PlayerRoundState;
+  rank: number;
+  uma: number;
+  finalScore: number;
+}
+
+/** 计算终局精算排名（雀魂/天凤标准 10-20 顺位马 + 返点精算） */
+export function calculateFinalStandings(
+  players: readonly PlayerRoundState[],
+  returnPoints: number,
+): FinalStandingRow[] {
+  const sorted = [...players].sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    return a.seatIndex - b.seatIndex;
+  });
+  const umaTable = [20, 10, -10, -20];
+  return sorted.map((player, idx) => {
+    const uma = umaTable[idx] ?? 0;
+    const rawDiff = (player.points - returnPoints) / 1000;
+    const finalScore = Math.round((rawDiff + uma) * 10) / 10;
+    return {
+      player,
+      rank: idx + 1,
+      uma,
+      finalScore,
+    };
+  });
+}
+
+function finalizeMatchOver(state: MatchState, reason: string): MatchState {
+  let players = state.players;
+  // 终局若有无人领走的场上供托立直棒，依日麻标准规则归第 1 位所有
+  if (state.riichiSticks > 0) {
+    const sorted = [...state.players].sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      return a.seatIndex - b.seatIndex;
+    });
+    const topSeat = sorted[0].seatIndex;
+    const bonus = state.riichiSticks * 1000;
+    players = state.players.map((p) =>
+      p.seatIndex === topSeat ? { ...p, points: p.points + bonus } : p,
+    ) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
+  }
+  return {
+    ...state,
+    players,
+    riichiSticks: 0,
+    phase: 'match_over',
+    matchEndReason: reason,
+  };
+}
+
 export function advanceToNextRound(state: MatchState): MatchState {
   if (state.phase !== 'round_over' || !state.lastResult) return state;
 
   if (state.rules.bustEndsGame && state.players.some((p) => p.points < 0)) {
-    return { ...state, phase: 'match_over' };
+    return finalizeMatchOver(state, '击飞终局');
   }
 
   if (state.rules.matchLength === 'one_hand') {
-    return { ...state, phase: 'match_over' };
+    return finalizeMatchOver(state, '一局战结束');
   }
 
   const { dealerContinues, type } = state.lastResult;
+  const anyReachedReturn = state.players.some((p) => p.points >= state.rules.returnPoints);
+
+  const inExtension =
+    (state.rules.matchLength === 'east' && state.roundWind === 'south') ||
+    (state.rules.matchLength === 'hanchan' && state.roundWind === 'west');
+
+  const isOras =
+    (state.rules.matchLength === 'east' && state.roundWind === 'east' && state.roundNumber === 4) ||
+    (state.rules.matchLength === 'hanchan' &&
+      state.roundWind === 'south' &&
+      state.roundNumber === 4);
+
+  // 加赛阶段（南入 / 西入）：任意一小局结束后只要有人达到返点，立刻决胜完赛
+  if (inExtension && anyReachedReturn) {
+    return finalizeMatchOver(state, state.roundWind === 'south' ? '南入决胜' : '西入决胜');
+  }
+
+  // オーラス / 加赛期间庄家和牌或听牌连庄且稳居第 1 位并达到返点 -> 庄家领先终局（アガリ止め）
+  if ((isOras || inExtension) && dealerContinues && !state.lastResult.abortiveReason) {
+    const dealer = state.players[state.dealerIndex];
+    const topPlayer = [...state.players].sort((a, b) =>
+      b.points !== a.points ? b.points - a.points : a.seatIndex - b.seatIndex,
+    )[0];
+    if (topPlayer.seatIndex === dealer.seatIndex && dealer.points >= state.rules.returnPoints) {
+      return finalizeMatchOver(state, '终局庄家领先完赛');
+    }
+  }
 
   if (dealerContinues) {
     return dealRound({
@@ -1744,13 +1894,31 @@ export function advanceToNextRound(state: MatchState): MatchState {
 
   if (nextRoundNum > 4) {
     if (state.rules.matchLength === 'east') {
-      return { ...state, phase: 'match_over' };
-    }
-    if (state.roundWind === 'east') {
-      nextWind = 'south';
-      nextRoundNum = 1;
+      if (state.roundWind === 'east') {
+        if (state.rules.westRoundExtension && !anyReachedReturn) {
+          nextWind = 'south';
+          nextRoundNum = 1;
+        } else {
+          return finalizeMatchOver(state, '东风战完局');
+        }
+      } else {
+        return finalizeMatchOver(state, '南入完局');
+      }
     } else {
-      return { ...state, phase: 'match_over' };
+      // hanchan
+      if (state.roundWind === 'east') {
+        nextWind = 'south';
+        nextRoundNum = 1;
+      } else if (state.roundWind === 'south') {
+        if (state.rules.westRoundExtension && !anyReachedReturn) {
+          nextWind = 'west';
+          nextRoundNum = 1;
+        } else {
+          return finalizeMatchOver(state, '半庄战完局');
+        }
+      } else {
+        return finalizeMatchOver(state, '西入完局');
+      }
     }
   }
 

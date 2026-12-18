@@ -20,6 +20,7 @@ import {
 import { SEAT_WIND_LABELS } from '../../engine/characters';
 import {
   advanceToNextRound,
+  calculateFinalStandings,
   createNewMatch,
   decideAiAction,
   declareRon,
@@ -163,6 +164,17 @@ export function MatchPreviewTable({
   const [chiPicking, setChiPicking] = useState(false);
   /** 鼠标悬停选牌时高亮全场同种牌（牌河 + 副露 + 表宝牌）并统计已见枚数 */
   const [hoveredKind, setHoveredKind] = useState<number | null>(null);
+  /** 鼠标悬停自家手牌时用于预览「切出此张后听什么牌及未见剩余枚数」 */
+  const [hoveredHandTileId, setHoveredHandTileId] = useState<string | null>(null);
+
+  /** 思考限时倒计时（仅当友人场规则选择 5+20 或 3+5 时启用） */
+  const baseLimitSec =
+    rules.thinkingTime === '5_20' ? 5 : rules.thinkingTime === '3_5' ? 3 : 0;
+  const bankLimitSec =
+    rules.thinkingTime === '5_20' ? 20 : rules.thinkingTime === '3_5' ? 5 : 0;
+  const [turnSecLeft, setTurnSecLeft] = useState<number>(baseLimitSec);
+  const [bankSecLeft, setBankSecLeft] = useState<number>(bankLimitSec);
+  const [timedOutToken, setTimedOutToken] = useState<number>(0);
 
   const [aiPulling, setAiPulling] = useState<{
     seatIndex: number;
@@ -301,12 +313,13 @@ export function MatchPreviewTable({
     }
   }, [match.lastResult]);
 
-  // 退出鸣牌阶段时自动收起吃牌组合面板
+  // 退出鸣牌阶段时自动收起吃牌组合面板，切换回合时清除手牌悬停预览
   useEffect(() => {
     if (match.phase !== 'awaiting_call') {
       setChiPicking(false);
     }
-  }, [match.phase]);
+    setHoveredHandTileId(null);
+  }, [match.phase, match.currentTurn]);
 
   const humanIndex = useMemo(
     () => Math.max(0, match.players.findIndex((p) => p.isHuman)),
@@ -396,6 +409,139 @@ export function MatchPreviewTable({
 
   const visibleCounts = useMemo(() => getPublicVisibleCounts(match), [match]);
   const activeDoraKinds = useMemo(() => getActiveDoraKinds(match, false), [match]);
+
+  /** 计算某个牌种在场上 + 自家手牌之外的未见剩余枚数（0..4） */
+  const unseenCountsByKind = useMemo(() => {
+    const seen = [...visibleCounts];
+    for (const t of bottomPlayer.hand) seen[t.kind]++;
+    if (bottomPlayer.drawnTile) seen[bottomPlayer.drawnTile.kind]++;
+    return seen.map((c) => Math.max(0, 4 - c));
+  }, [visibleCounts, bottomPlayer.hand, bottomPlayer.drawnTile]);
+
+  /** 轮到玩家出牌时，悬停某张手牌实时预览「切这张听什么牌（含未见余数与竹井久恶听标识）」 */
+  const discardTenpaiPreview = useMemo(() => {
+    if (!isHumanTurn || !hoveredHandTileId) return null;
+    if (bottomPlayer.isRiichi && bottomPlayer.drawnTile?.id !== hoveredHandTileId) return null;
+
+    const all = bottomPlayer.drawnTile
+      ? [...bottomPlayer.hand, bottomPlayer.drawnTile]
+      : [...bottomPlayer.hand];
+    const target = all.find((t) => t.id === hoveredHandTileId);
+    if (!target) return null;
+    if (bottomPlayer.forbiddenDiscardKinds.includes(target.kind)) return null;
+    if (riichiSelecting && !riichiDiscardableIds.includes(target.id)) return null;
+
+    const remaining = all.filter((t) => t.id !== target.id);
+    const waits = getTenpaiWaits(remaining, bottomPlayer.melds);
+    if (waits.length === 0) return null;
+
+    const isBadWait =
+      rules.enableSuperpowers && bottomPlayer.character.id === 'hisa'
+        ? checkHisaBadWait({
+            hand: remaining,
+            melds: bottomPlayer.melds,
+            visibleCounts,
+          }).isBadWait
+        : false;
+
+    return {
+      discardLabel: kindToLabel(target.kind),
+      waits: waits.map((w) => ({
+        kind: w,
+        label: kindToLabel(w),
+        remain: unseenCountsByKind[w] ?? 0,
+      })),
+      isBadWait,
+    };
+  }, [
+    isHumanTurn,
+    hoveredHandTileId,
+    bottomPlayer.isRiichi,
+    bottomPlayer.drawnTile,
+    bottomPlayer.hand,
+    bottomPlayer.melds,
+    bottomPlayer.forbiddenDiscardKinds,
+    bottomPlayer.character.id,
+    riichiSelecting,
+    riichiDiscardableIds,
+    rules.enableSuperpowers,
+    visibleCounts,
+    unseenCountsByKind,
+  ]);
+
+  // 思考限时：每小局重置加时储备
+  useEffect(() => {
+    setBankSecLeft(bankLimitSec);
+  }, [
+    bankLimitSec,
+    match.roundWind,
+    match.roundNumber,
+    match.honba,
+    match.dealerIndex,
+  ]);
+
+  const humanNeedsTimer =
+    rules.thinkingTime !== 'unlimited' &&
+    match.phase !== 'round_over' &&
+    match.phase !== 'match_over' &&
+    ((isHumanTurn && !bottomPlayer.isRiichi && !autoTsumogiri) || humanHasVisibleCall);
+
+  const timerTurnKey = `${match.phase}-${match.currentTurn}-${bottomPlayer.drawnTile?.id ?? ''}-${match.pendingCallOffer?.tile.id ?? ''}`;
+
+  // 每次轮到玩家行动时重置本巡基础秒数并开始倒计时
+  useEffect(() => {
+    if (!humanNeedsTimer) return;
+    setTurnSecLeft(baseLimitSec);
+
+    const interval = window.setInterval(() => {
+      setTurnSecLeft((prevTurn) => {
+        if (prevTurn > 1) return prevTurn - 1;
+        if (prevTurn === 1) {
+          // 基础秒数用完，下一秒开始扣加时储备（若储备也为 0 则直接超时）
+          setBankSecLeft((prevBank) => {
+            if (prevBank <= 0) {
+              setTimedOutToken((t) => t + 1);
+            }
+            return prevBank;
+          });
+          return 0;
+        }
+        setBankSecLeft((prevBank) => {
+          if (prevBank > 1) return prevBank - 1;
+          setTimedOutToken((t) => t + 1);
+          return 0;
+        });
+        return 0;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [humanNeedsTimer, baseLimitSec, timerTurnKey]);
+
+  // 超时自动执行：鸣牌窗口自动跳过，出牌窗口自动摸切/切最右合法牌
+  useEffect(() => {
+    if (timedOutToken === 0 || !humanNeedsTimer) return;
+    if (humanHasVisibleCall) {
+      setChiPicking(false);
+      setMatch((prev) => skipCallOffer(prev, humanIndex));
+      return;
+    }
+    if (isHumanTurn) {
+      const drawn = bottomPlayer.drawnTile;
+      const fallback =
+        drawn && !bottomPlayer.forbiddenDiscardKinds.includes(drawn.kind)
+          ? drawn
+          : [...bottomPlayer.hand]
+              .reverse()
+              .find((t) => !bottomPlayer.forbiddenDiscardKinds.includes(t.kind)) ??
+            bottomPlayer.hand[bottomPlayer.hand.length - 1];
+      if (fallback) {
+        setRiichiSelecting(false);
+        setMatch((prev) => performDiscard(prev, humanIndex, fallback.id, { autoSort }));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timedOutToken]);
 
   /** 原村和【牌效导航】：轮到自家出牌时实时标注最高牌效切牌 */
   const nodokaAdvice = useMemo(() => {
@@ -586,7 +732,8 @@ export function MatchPreviewTable({
   };
 
   const activeDoras = getActiveDoraIndicators(match);
-  const roundWindLabel = match.roundWind === 'east' ? '東' : '南';
+  const roundWindLabel =
+    match.roundWind === 'east' ? '東' : match.roundWind === 'south' ? '南' : '西';
   const roundTitle = `${roundWindLabel}${match.roundNumber}局`;
 
   /** 统计当前悬停牌种在牌河、场上副露、表宝牌以及自家手牌中的可见枚数 */
@@ -743,9 +890,10 @@ export function MatchPreviewTable({
     );
   };
 
-  const rankedPlayers = useMemo(() => {
-    return [...match.players].sort((a, b) => b.points - a.points);
-  }, [match.players]);
+  const finalStandings = useMemo(
+    () => calculateFinalStandings(match.players, rules.returnPoints),
+    [match.players, rules.returnPoints],
+  );
 
   return (
     <div className="ba-table-viewport">
@@ -1151,6 +1299,27 @@ export function MatchPreviewTable({
             <div className="th-action-strip">
               {/* 左侧：选牌枚数统计 / 角色超能力状态 / 听牌与回合提示 */}
               <div className="th-status-hints">
+                {humanNeedsTimer && (
+                  <span
+                    className={`th-hint-pill is-timer ${
+                      turnSecLeft + bankSecLeft <= 3 ? 'is-urgent' : ''
+                    }`}
+                    title="本巡基础秒数 + 本局加时储备"
+                  >
+                    ⏱ {turnSecLeft}+{bankSecLeft}s
+                  </span>
+                )}
+                {discardTenpaiPreview && (
+                  <span className="th-hint-pill is-tenpai-preview">
+                    切 <strong>{discardTenpaiPreview.discardLabel}</strong> 听：
+                    {discardTenpaiPreview.waits
+                      .map((w) => `${w.label}(余${w.remain})`)
+                      .join(' · ')}
+                    {discardTenpaiPreview.isBadWait && (
+                      <em className="th-badwait-mini">恶听!</em>
+                    )}
+                  </span>
+                )}
                 {hoveredStats && (
                   <span className="th-hint-pill is-inspect">
                     <strong>{hoveredStats.label}</strong>
@@ -1169,7 +1338,9 @@ export function MatchPreviewTable({
                 )}
                 {!hoveredStats && rules.enableSuperpowers && bottomPlayer.character.id === 'yuuki' && (
                   <span className="th-hint-pill is-ability">
-                    {match.roundWind === 'east' ? '东场爆发中' : '南场（东场能力休眠）'}
+                    {match.roundWind === 'east'
+                      ? '东场爆发中'
+                      : `${roundWindLabel}场（东场能力休眠）`}
                   </span>
                 )}
                 {!hoveredStats && rules.enableSuperpowers && nodokaAdvice && (
@@ -1197,7 +1368,9 @@ export function MatchPreviewTable({
                     <span className="th-hint-pill is-ability">
                       {match.haiteiDomainOwner === humanIndex
                         ? '海底领域生效中 · 三家受压/海底必和'
-                        : `手牌感应中 · 海底领域将于${roundWindLabel}4局自动发动`}
+                        : match.roundWind === 'west'
+                          ? '手牌感应中 · 海底领域仅东4/南4局生效'
+                          : `手牌感应中 · 海底领域将于${roundWindLabel}4局自动发动`}
                     </span>
                   )}
                 {!hoveredStats &&
@@ -1206,15 +1379,18 @@ export function MatchPreviewTable({
                   bottomPlayer.toukaWelcomeActive && (
                     <span className="th-hint-pill is-tenpai">欢迎光临 · 一发自摸大幅提升</span>
                   )}
-                {riichiSelecting && (
+                {riichiSelecting && !discardTenpaiPreview && (
                   <span className="th-hint-pill is-warn">请选择一张高亮牌打出以宣告立直</span>
                 )}
                 {!riichiSelecting && bottomPlayer.forbiddenDiscardKinds.length > 0 && isHumanTurn && (
                   <span className="th-hint-pill is-warn">副露后请切出 1 张非食替牌</span>
                 )}
-                {!riichiSelecting && humanTenpaiWaits.length > 0 && (
+                {!riichiSelecting && !discardTenpaiPreview && humanTenpaiWaits.length > 0 && (
                   <span className="th-hint-pill is-tenpai">
-                    听牌：{humanTenpaiWaits.map(kindToLabel).join(' · ')}
+                    听牌：
+                    {humanTenpaiWaits
+                      .map((w) => `${kindToLabel(w)}(余${unseenCountsByKind[w] ?? 0})`)
+                      .join(' · ')}
                     {humanFuriten && <strong className="th-furiten-badge">振听</strong>}
                   </span>
                 )}
@@ -1392,8 +1568,14 @@ export function MatchPreviewTable({
                           ? 'is-dimmed'
                           : ''
                       }`}
-                      onMouseEnter={() => setHoveredKind(tile.kind)}
-                      onMouseLeave={() => setHoveredKind(null)}
+                      onMouseEnter={() => {
+                        setHoveredKind(tile.kind);
+                        setHoveredHandTileId(tile.id);
+                      }}
+                      onMouseLeave={() => {
+                        setHoveredKind(null);
+                        setHoveredHandTileId(null);
+                      }}
                     >
                       {isNodokaBest && <span className="th-nodoka-best-tag">最优</span>}
                       <MahjongTile
@@ -1417,10 +1599,16 @@ export function MatchPreviewTable({
                       ? 'is-dimmed'
                       : ''
                   }`}
-                  onMouseEnter={() =>
-                    bottomPlayer.drawnTile && setHoveredKind(bottomPlayer.drawnTile.kind)
-                  }
-                  onMouseLeave={() => setHoveredKind(null)}
+                  onMouseEnter={() => {
+                    if (bottomPlayer.drawnTile) {
+                      setHoveredKind(bottomPlayer.drawnTile.kind);
+                      setHoveredHandTileId(bottomPlayer.drawnTile.id);
+                    }
+                  }}
+                  onMouseLeave={() => {
+                    setHoveredKind(null);
+                    setHoveredHandTileId(null);
+                  }}
                 >
                   {bottomPlayer.drawnTile ? (
                     <>
@@ -1479,16 +1667,28 @@ export function MatchPreviewTable({
               <div className="th-result-card">
                 <header className="th-result-head">
                   <span className="th-result-type">
-                    {match.lastResult.type === 'tsumo'
-                      ? '自摸'
-                      : match.lastResult.type === 'ron'
-                        ? '荣和'
-                        : '荒牌流局'}
+                    {match.lastResult.abortiveReason
+                      ? '途中流局'
+                      : match.lastResult.type === 'tsumo'
+                        ? '自摸'
+                        : match.lastResult.type === 'ron'
+                          ? '荣和'
+                          : '荒牌流局'}
                   </span>
-                  {match.lastResult.winnerIndex !== null && (
+                  {match.lastResult.winnerIndex !== null ? (
                     <h3>
                       {match.players[match.lastResult.winnerIndex].character.name} 和牌 ·{' '}
                       {match.lastResult.tierLabel}
+                    </h3>
+                  ) : match.lastResult.abortiveReason ? (
+                    <h3>{match.lastResult.abortiveReason}（庄家连庄 · 本场 +1）</h3>
+                  ) : (
+                    <h3>
+                      {match.lastResult.tenpaiSeats.length === 0
+                        ? '全员未听牌'
+                        : match.lastResult.tenpaiSeats.length === 4
+                          ? '全员听牌'
+                          : `${match.lastResult.tenpaiSeats.length} 家听牌`}
                     </h3>
                   )}
                 </header>
@@ -1531,6 +1731,38 @@ export function MatchPreviewTable({
                     )}
                   </div>
                 )}
+
+                {match.lastResult.type === 'draw' &&
+                  match.lastResult.tenpaiHands &&
+                  match.lastResult.tenpaiHands.length > 0 && (
+                    <div className="th-tenpai-reveals">
+                      {match.lastResult.tenpaiHands.map((th) => {
+                        const tp = match.players[th.seatIndex];
+                        return (
+                          <div key={th.seatIndex} className="th-tenpai-reveal-row">
+                            <div className="th-tenpai-reveal-meta">
+                              <strong>
+                                {SEAT_WIND_LABELS[tp.seatWind]} · {tp.character.name}
+                              </strong>
+                              <span>听：{th.waits.map(kindToLabel).join(' · ')}</span>
+                            </div>
+                            <div className="th-tenpai-reveal-tiles">
+                              {th.hand.map((t) => (
+                                <MahjongTile key={t.id} code={t.code} size="xs" pose="flat" />
+                              ))}
+                              {th.melds.length > 0 && (
+                                <div className="th-result-melds">
+                                  {th.melds.map((m) => (
+                                    <MeldGroupView key={m.id} meld={m} size="xs" />
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                 {match.lastResult.yaku.length > 0 && (
                   <div className="th-yaku-grid">
@@ -1593,22 +1825,27 @@ export function MatchPreviewTable({
               <div className="th-result-card">
                 <header className="th-result-head">
                   <span className="th-result-type">
-                    <Trophy size={16} /> 对局结束
+                    <Trophy size={16} /> {match.matchEndReason ?? '对局结束'}
                   </span>
-                  <h3>最终顺位结算</h3>
+                  <h3>最终顺位精算（返点 {rules.returnPoints.toLocaleString()} · 顺位马 10-20）</h3>
                 </header>
 
                 <div className="th-ranking-list">
-                  {rankedPlayers.map((p, rank) => (
+                  {finalStandings.map(({ player: p, rank, finalScore }) => (
                     <div
                       key={p.seatIndex}
                       className={`th-rank-row ${p.isHuman ? 'is-self' : ''}`}
                     >
-                      <span className="th-rank-num">第 {rank + 1} 位</span>
+                      <span className="th-rank-num">第 {rank} 位</span>
                       <strong>
                         {p.character.name} {p.isHuman ? '（你）' : ''}
                       </strong>
-                      <span className="th-rank-pts">{p.points.toLocaleString()} 点</span>
+                      <div className="th-rank-right">
+                        <span className="th-rank-pts">{p.points.toLocaleString()} 点</span>
+                        <em className={`th-rank-uma ${finalScore >= 0 ? 'is-plus' : 'is-minus'}`}>
+                          {finalScore >= 0 ? `+${finalScore.toFixed(1)}` : finalScore.toFixed(1)}
+                        </em>
+                      </div>
                     </div>
                   ))}
                 </div>

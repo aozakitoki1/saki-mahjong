@@ -622,7 +622,7 @@ export function isToukaWelcomeEligible(params: {
   hand13: TileInstance[];
   melds: OpenMeld[];
   seatWind: SeatWind;
-  roundWind: 'east' | 'south';
+  roundWind: 'east' | 'south' | 'west';
   doraKinds: number[];
   openTanyao: boolean;
   isDealer: boolean;

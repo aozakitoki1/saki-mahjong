@@ -339,7 +339,7 @@ export function chooseAiDiscard(
   drawn: TileInstance | null,
   melds: OpenMeld[],
   seatWind: SeatWind,
-  roundWind: 'east' | 'south',
+  roundWind: 'east' | 'south' | 'west',
   difficulty: AiDifficulty,
   forbiddenKinds: number[] = [],
 ): TileInstance {
@@ -527,7 +527,7 @@ export function evaluateHandWin(params: {
   openTanyao: boolean;
   isDealer: boolean;
   seatWind: SeatWind;
-  roundWind: 'east' | 'south';
+  roundWind: 'east' | 'south' | 'west';
   doraKinds: number[];
 }): WinEvaluation {
   const {
