@@ -1,0 +1,1308 @@
+:root {
+  color-scheme: light;
+  /* 碧蓝档案（Blue Archive）式简约明亮学院风配色 */
+  --ba-bg: #eef4fa;
+  --ba-surface: #ffffff;
+  --ba-surface-soft: #f6f9fd;
+  --ba-ink: #1b2a3d;
+  --ba-ink-soft: #5b6f86;
+  --ba-line: #dce6f2;
+  --ba-line-strong: #bfd3ea;
+  --ba-cyan: #128afa;
+  --ba-cyan-deep: #0b6bcb;
+  --ba-cyan-soft: #e6f3ff;
+  --ba-mint: #0ea5a0;
+  --ba-table-light: #cfe4e6;
+  --ba-table-mid: #b3d2d7;
+  --ba-shadow-sm: 0 4px 14px rgba(24, 58, 99, 0.07);
+  --ba-shadow-md: 0 12px 30px rgba(24, 58, 99, 0.11);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+  height: 100%;
+  background:
+    radial-gradient(circle at 85% 12%, rgba(18, 138, 250, 0.12), transparent 36%),
+    linear-gradient(180deg, #f5f9fe 0%, var(--ba-bg) 100%);
+  color: var(--ba-ink);
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--ba-cyan);
+  outline-offset: 2px;
+}
+
+/* =========================================================
+   公共壳层与大厅（碧蓝档案风）
+   ========================================================= */
+.ba-shell {
+  min-height: 100vh;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 28px 40px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ba-tag-en {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--ba-cyan);
+}
+
+.ba-school-chip {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: var(--ba-ink);
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* 主大厅：左大立绘 + 右精简 3 按钮 */
+.ba-lobby {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(320px, 0.95fr) minmax(360px, 1.05fr);
+  gap: 36px;
+  align-items: center;
+}
+
+@media (max-width: 880px) {
+  .ba-lobby {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ba-lobby-hero {
+  position: relative;
+  height: min(640px, 78vh);
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  box-shadow: var(--ba-shadow-md);
+}
+
+.ba-lobby-hero-plate {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: var(--ba-shadow-sm);
+}
+
+.ba-lobby-hero-plate h2 {
+  margin: 6px 0 2px;
+  font-size: 1.55rem;
+  color: var(--ba-ink);
+}
+
+.ba-lobby-hero-plate p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-lobby-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.ba-lobby-brand h1 {
+  margin: 4px 0 8px;
+  font-size: 2.35rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: var(--ba-ink);
+}
+
+.ba-lobby-status {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-menu-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ba-menu-primary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 28px;
+  border: none;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #259bff 0%, #0d74dc 100%);
+  color: #ffffff;
+  box-shadow: 0 14px 28px rgba(18, 138, 250, 0.28);
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.ba-menu-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 34px rgba(18, 138, 250, 0.36);
+}
+
+.ba-menu-label {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.ba-menu-en {
+  font-size: 0.74rem;
+  letter-spacing: 0.14em;
+  opacity: 0.85;
+  font-weight: 700;
+}
+
+.ba-menu-label strong {
+  font-size: 1.5rem;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.ba-menu-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.ba-menu-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  box-shadow: var(--ba-shadow-sm);
+  color: var(--ba-ink);
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+
+.ba-menu-tile svg {
+  color: var(--ba-cyan);
+}
+
+.ba-menu-tile strong {
+  font-size: 1.08rem;
+}
+
+.ba-menu-tile span {
+  font-size: 0.82rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-menu-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--ba-cyan);
+}
+
+/* =========================================================
+   二级页面顶部简洁栏
+   ========================================================= */
+.ba-subpage {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.ba-subpage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ba-line);
+}
+
+.ba-subpage-title {
+  text-align: center;
+}
+
+.ba-subpage-title h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.ba-back-btn,
+.ba-text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--ba-line);
+  background: var(--ba-surface);
+  color: var(--ba-ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+  box-shadow: var(--ba-shadow-sm);
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.ba-back-btn:hover,
+.ba-text-action:hover {
+  border-color: var(--ba-cyan);
+  color: var(--ba-cyan);
+}
+
+/* =========================================================
+   立绘通用组件（支持本地图片 + 学院风占位）
+   ========================================================= */
+.ba-portrait {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.ba-portrait-bg-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ba-portrait-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.ba-portrait-placeholder {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ba-halo-glyph {
+  position: absolute;
+  top: 14%;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid;
+  background: rgba(255, 255, 255, 0.82);
+  display: grid;
+  place-items: center;
+  font-size: 1.55rem;
+  font-weight: 900;
+  box-shadow: 0 6px 16px rgba(24, 58, 99, 0.1);
+}
+
+.ba-portrait-card .ba-halo-glyph {
+  width: 34px;
+  height: 34px;
+  font-size: 1rem;
+  top: 12%;
+}
+
+.ba-silhouette {
+  width: 78%;
+  max-width: 210px;
+  height: auto;
+  display: block;
+}
+
+.ba-placeholder-tip {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--ba-ink-soft);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.ba-portrait-code {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 2;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  opacity: 0.85;
+}
+
+/* =========================================================
+   友人场规则设置（清爽分页，绝不堆按钮）
+   ========================================================= */
+.ba-rules-container {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ba-preset-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.ba-preset-btn {
+  text-align: left;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  box-shadow: var(--ba-shadow-sm);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ba-preset-btn strong {
+  font-size: 0.92rem;
+  color: var(--ba-ink);
+}
+
+.ba-preset-btn span {
+  font-size: 0.76rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-preset-btn.is-active {
+  border-color: var(--ba-cyan);
+  background: var(--ba-cyan-soft);
+}
+
+.ba-tab-bar {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px;
+  border-radius: 12px;
+  background: #e2ecf6;
+  gap: 4px;
+}
+
+.ba-tab-btn {
+  border: none;
+  background: transparent;
+  padding: 8px 18px;
+  border-radius: 9px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ba-ink-soft);
+}
+
+.ba-tab-btn.is-active {
+  background: var(--ba-surface);
+  color: var(--ba-cyan);
+  box-shadow: 0 2px 8px rgba(24, 58, 99, 0.08);
+}
+
+.ba-rules-card {
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  border-radius: 16px;
+  padding: 8px 22px;
+  box-shadow: var(--ba-shadow-sm);
+}
+
+.ba-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 0;
+  border-bottom: 1px solid #edf2f8;
+}
+
+.ba-setting-row:last-child {
+  border-bottom: none;
+}
+
+.ba-setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ba-setting-label {
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.ba-setting-hint {
+  font-size: 0.78rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: #edf3f9;
+  flex-shrink: 0;
+}
+
+.ba-seg-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 13px;
+  border-radius: 7px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ba-ink-soft);
+}
+
+.ba-seg-btn.is-active {
+  background: var(--ba-cyan);
+  color: #ffffff;
+}
+
+.ba-switch {
+  width: 48px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 999px;
+  border: none;
+  background: #cbd8e6;
+  display: flex;
+  align-items: center;
+  transition: background-color 150ms ease;
+  flex-shrink: 0;
+}
+
+.ba-switch.is-on {
+  background: var(--ba-cyan);
+  justify-content: flex-end;
+}
+
+.ba-switch-knob {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16);
+}
+
+/* =========================================================
+   雀士档案（角色选择）
+   ========================================================= */
+.ba-roster-stage {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.88fr) minmax(0, 1.12fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+@media (max-width: 900px) {
+  .ba-roster-stage {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ba-hero-portrait-card {
+  position: relative;
+  min-height: 540px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  box-shadow: var(--ba-shadow-md);
+}
+
+.ba-hero-overlay-info {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+}
+
+.ba-hero-title-name {
+  margin: 6px 0 2px;
+  font-size: 1.45rem;
+}
+
+.ba-hero-quote {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-roster-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ba-ability-panel {
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: var(--ba-shadow-sm);
+}
+
+.ba-ability-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: var(--ba-cyan);
+  margin-bottom: 10px;
+}
+
+.ba-ability-header small {
+  color: var(--ba-ink-soft);
+  font-weight: 500;
+}
+
+.ba-ability-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ba-ability-item {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--ba-surface-soft);
+  border: 1px solid #e6eef7;
+}
+
+.ba-ability-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.ba-ability-badge {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ba-cyan-soft);
+  color: var(--ba-cyan-deep);
+  font-weight: 700;
+}
+
+.ba-ability-summary {
+  margin: 0 0 3px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.ba-ability-rule {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-student-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.ba-student-card {
+  padding: 0;
+  border-radius: 13px;
+  overflow: hidden;
+  border: 2px solid var(--ba-line);
+  background: var(--ba-surface);
+  text-align: left;
+  box-shadow: var(--ba-shadow-sm);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.ba-student-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--ba-line-strong);
+}
+
+.ba-student-card.is-selected {
+  border-color: var(--ba-cyan);
+  box-shadow: 0 0 0 3px rgba(18, 138, 250, 0.16);
+}
+
+.ba-student-thumb {
+  height: 92px;
+}
+
+.ba-student-meta {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ba-student-meta strong {
+  font-size: 0.92rem;
+}
+
+.ba-student-meta span {
+  font-size: 0.72rem;
+  color: var(--ba-ink-soft);
+}
+
+.ba-roster-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ba-primary-skew-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 26px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #259bff, #0d74dc);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.96rem;
+  box-shadow: 0 10px 22px rgba(18, 138, 250, 0.28);
+  transition: transform 140ms ease;
+}
+
+.ba-primary-skew-btn:hover {
+  transform: translateY(-1px);
+}
+
+/* =========================================================
+   第三张参考图同款：左右双栏四立绘 + 中间简约明亮牌桌
+   ========================================================= */
+.ba-table-viewport {
+  width: 100vw;
+  height: 100vh;
+  min-height: 640px;
+  display: grid;
+  /* 左右立绘自适应对称铺满，中间为严格 1:1 正方形麻将机 */
+  grid-template-columns: minmax(170px, 1fr) auto minmax(170px, 1fr);
+  background: #e9f1f8;
+  overflow: hidden;
+}
+
+.ba-side-portraits {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 3px;
+  background: #ffffff;
+  border-inline: 2px solid #ffffff;
+  height: 100%;
+}
+
+.ba-table-portrait-slot {
+  position: relative;
+  overflow: hidden;
+  background: #f2f7fc;
+}
+
+.ba-table-portrait-slot.is-self {
+  box-shadow: inset 0 0 0 3px var(--ba-cyan);
+}
+
+.ba-slot-wind-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--ba-line);
+  box-shadow: 0 2px 8px rgba(24, 58, 99, 0.12);
+}
+
+.ba-slot-wind-badge span {
+  font-weight: 900;
+  color: var(--ba-cyan-deep);
+  font-size: 0.85rem;
+}
+
+.ba-slot-wind-badge small {
+  font-size: 0.7rem;
+  color: var(--ba-ink-soft);
+  font-weight: 700;
+}
+
+.ba-slot-nameplate {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 3;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(27, 42, 61, 0.86);
+  backdrop-filter: blur(6px);
+  color: #ffffff;
+}
+
+.ba-table-portrait-slot.is-self .ba-slot-nameplate {
+  background: rgba(13, 116, 220, 0.92);
+}
+
+.ba-slot-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ba-slot-name-row strong {
+  font-size: 0.92rem;
+}
+
+.ba-slot-role {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  font-weight: 700;
+}
+
+.ba-slot-skill-line {
+  margin-top: 2px;
+  font-size: 0.72rem;
+  opacity: 0.86;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 中央容器：承载天凤经典蓝桌 */
+.ba-table-center-stage {
+  position: relative;
+  height: 100vh;
+  padding: 0;
+  background: #0d2a42;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* 天凤 HTML5 经典蓝桌（约 1.12:1 紧凑准正方形，满屏高效利用像素） */
+.th-table-board {
+  position: relative;
+  width: min(calc(100vw - 344px), calc(100vh * 1.14));
+  height: 100vh;
+  min-width: 640px;
+  padding: 12px 14px 14px;
+  background: radial-gradient(circle at 50% 48%, #184e77 0%, #103a5b 58%, #0b2a44 100%);
+  border-inline: 2px solid #091f33;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  overflow: hidden;
+}
+
+/* 左上角天凤风紧凑局数与宝牌栏 */
+.th-hud-tl {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: rgba(8, 22, 36, 0.82);
+  border: 1px solid rgba(125, 185, 232, 0.3);
+}
+
+.th-hud-round {
+  display: flex;
+  flex-direction: column;
+  padding-right: 8px;
+  border-right: 1px solid rgba(125, 185, 232, 0.25);
+}
+
+.th-hud-round strong {
+  font-size: 0.9rem;
+  color: #ffffff;
+}
+
+.th-hud-round span {
+  font-size: 0.7rem;
+  color: #93c5fd;
+}
+
+.th-hud-dora {
+  display: flex;
+  gap: 2px;
+}
+
+/* 右上角极简菜单按钮 */
+.ba-table-menu-anchor {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 10;
+}
+
+.ba-icon-square-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  background: rgba(8, 22, 36, 0.78);
+  color: #e2e8f0;
+  display: grid;
+  place-items: center;
+}
+
+.ba-icon-square-btn:hover {
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.ba-floating-menu {
+  position: absolute;
+  top: 44px;
+  right: 0;
+  width: 190px;
+  padding: 8px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid var(--ba-line);
+  box-shadow: var(--ba-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ba-floating-menu-head {
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid #edf2f8;
+  margin-bottom: 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ba-cyan-deep);
+}
+
+.ba-floating-menu-head small {
+  color: var(--ba-ink-soft);
+  font-weight: 500;
+}
+
+.ba-floating-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ba-ink);
+  text-align: left;
+}
+
+.ba-floating-menu button:hover {
+  background: var(--ba-cyan-soft);
+  color: var(--ba-cyan-deep);
+}
+
+.ba-floating-menu button.is-danger:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* 对家手牌 */
+.th-opp-top {
+  display: flex;
+  gap: 1px;
+  margin-top: 42px;
+  z-index: 2;
+}
+
+/* 中部三栏：左家立牌 + 中央牌河与信息框 + 右家立牌 */
+.th-mid-row {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 6px;
+  z-index: 2;
+}
+
+.th-side-hand {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.th-side-tile {
+  width: 17px;
+  height: 27px;
+  border-radius: 2px;
+  border: 1px solid #0c1d2e;
+  margin-bottom: -1px;
+}
+
+.th-side-hand.side-left .th-side-tile {
+  background: linear-gradient(90deg, #eff3f8 0 42%, #1d64b5 46% 100%);
+  box-shadow: 2px 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.th-side-hand.side-right .th-side-tile {
+  background: linear-gradient(90deg, #1d64b5 0 54%, #eff3f8 58% 100%);
+  box-shadow: -2px 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.th-side-hand.side-left .th-side-tile.is-drawn {
+  margin-top: 10px;
+}
+
+.th-side-hand.side-right .th-side-tile.is-drawn {
+  margin-bottom: 10px;
+}
+
+/* 中央四家牌河 + 天凤极简信息盒 */
+.th-center-grid {
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: auto 192px auto;
+  grid-template-rows: auto 176px auto;
+  gap: 6px;
+  align-items: center;
+  justify-items: center;
+}
+
+.th-river {
+  display: flex;
+  gap: 1px;
+}
+
+.th-river-top { grid-column: 2; grid-row: 1; }
+.th-river-left { grid-column: 1; grid-row: 2; flex-direction: column; gap: 0; }
+.th-river-right { grid-column: 3; grid-row: 2; flex-direction: column; gap: 0; }
+.th-river-bottom { grid-column: 2; grid-row: 3; }
+
+/* 天凤经典正中极简信息框 */
+.th-info-box {
+  grid-column: 2;
+  grid-row: 2;
+  width: 192px;
+  height: 176px;
+  padding: 7px;
+  border-radius: 6px;
+  background: rgba(7, 20, 34, 0.88);
+  border: 1px solid #3c698e;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.th-info-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.th-score-edge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  border-bottom: 2px solid transparent;
+}
+
+.th-score-edge.edge-side {
+  flex-direction: column;
+  gap: 0;
+  padding: 4px;
+  min-width: 44px;
+}
+
+.th-score-edge.is-active {
+  background: rgba(56, 189, 248, 0.14);
+  border-bottom-color: #f59e0b;
+}
+
+.th-w {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #7dd3fc;
+}
+
+.th-p {
+  font-family: 'Consolas', 'Segoe UI', monospace;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.th-info-core {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 2px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.th-info-core strong {
+  font-size: 0.96rem;
+  color: #fde68a;
+}
+
+.th-info-core span {
+  font-size: 0.74rem;
+  color: #e2e8f0;
+  margin-top: 1px;
+}
+
+.th-sticks {
+  display: flex;
+  gap: 8px;
+  margin-top: 3px;
+  font-size: 0.68rem;
+  color: #93c5fd;
+}
+
+.th-sticks em {
+  font-style: normal;
+}
+
+/* 底部区域：右下天凤开关 + 自家手牌 */
+.th-bottom-zone {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 3;
+}
+
+.th-quick-toggles {
+  align-self: flex-end;
+  display: flex;
+  gap: 5px;
+  margin-right: 4px;
+}
+
+.th-toggle-chip {
+  width: 26px;
+  height: 24px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #94a3b8;
+  background: rgba(7, 20, 34, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.th-toggle-chip.is-on {
+  color: #ffffff;
+  background: #1d64b5;
+  border-color: #7dd3fc;
+}
+
+/* 自家底部手牌区：天凤标准紧排 */
+.ba-hand-tiles {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+.ba-drawn-spacer {
+  margin-left: 12px;
+}
+
+/* =========================================================
+   天凤经典高清晰麻将牌（极简 1px 细边 + 纯净白面 + 利落蓝背）
+   ========================================================= */
+.mj-tile {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  padding: 0;
+  border: none;
+  background: transparent;
+  user-select: none;
+  flex-shrink: 0;
+  transition: transform 110ms ease;
+}
+
+.mj-size-xs { --mj-w: 24px; --mj-h: 32px; --mj-top: 3px; --mj-wall: 3px; --mj-rad: 2px; }
+.mj-size-sm { --mj-w: 33px; --mj-h: 44px; --mj-top: 3px; --mj-wall: 3px; --mj-rad: 3px; }
+.mj-size-md { --mj-w: 42px; --mj-h: 56px; --mj-top: 4px; --mj-wall: 4px; --mj-rad: 3.5px; }
+.mj-size-lg { --mj-w: clamp(44px, 6.2vh, 55px); --mj-h: clamp(60px, 8.4vh, 75px); --mj-top: 5px; --mj-wall: 4px; --mj-rad: 4px; }
+
+.mj-tile {
+  width: var(--mj-w);
+}
+
+.mj-tile.mj-rot-cw,
+.mj-tile.mj-rot-ccw {
+  margin: -6px 6px;
+}
+
+.mj-tile.mj-rot-cw {
+  transform: rotate(90deg);
+}
+
+.mj-tile.mj-rot-ccw {
+  transform: rotate(-90deg);
+}
+
+/* 天凤风利落蓝背顶条（不抢占牌面空间） */
+.mj-standing-top-bevel {
+  display: block;
+  width: 100%;
+  height: var(--mj-top);
+  border-radius: var(--mj-rad) var(--mj-rad) 0 0;
+  background: #236dc2;
+  border: 1px solid #0e325c;
+  border-bottom: none;
+  margin-bottom: -1px;
+  z-index: 1;
+}
+
+/* 天凤极清纯净牌面 */
+.mj-face-surface {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--mj-h);
+  border-radius: var(--mj-rad);
+  background: #fafaf7;
+  border: 1px solid #2b3847;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.mj-tile.mj-pose-standing .mj-face-surface {
+  border-radius: 1px 1px var(--mj-rad) var(--mj-rad);
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 8px rgba(0, 0, 0, 0.42);
+}
+
+/* 平放牌利落蓝底厚边 */
+.mj-flat-depth-wall {
+  display: block;
+  width: 100%;
+  height: var(--mj-wall);
+  margin-top: -1px;
+  border-radius: 0 0 var(--mj-rad) var(--mj-rad);
+  background: #1d5fa8;
+  border: 1px solid #0c2b4f;
+  border-top: none;
+  z-index: 1;
+}
+
+.mj-tile.is-aka .mj-face-surface {
+  background: #fff5f5;
+  border-color: #9b1c1c;
+}
+
+.mj-tile.is-highlighted .mj-face-surface {
+  box-shadow: 0 0 0 2px #38bdf8, 0 4px 10px rgba(56, 189, 248, 0.45);
+}
+
+/* 天凤风利落蓝背牌 */
+.mj-back-surface {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--mj-h);
+  border-radius: var(--mj-rad);
+  background: linear-gradient(180deg, #2d7fd9 0%, #1a5ca8 100%);
+  border: 1px solid #0c2c52;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 4px rgba(0, 0, 0, 0.38);
+}
+
+.mj-back-frame {
+  width: 72%;
+  height: 76%;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+}
+
+.mj-svg {
+  width: 96%;
+  height: 96%;
+  display: block;
+}
+
+.mj-tile.is-interactive:hover {
+  transform: translateY(-9px);
+}
