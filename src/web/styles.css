@@ -776,6 +776,41 @@ button:focus-visible {
   box-shadow: 0 3px 8px rgba(220, 38, 38, 0.45);
 }
 
+/* 天江衣【手牌感应】气场角标与光晕 */
+.ba-aura-badge {
+  position: absolute;
+  top: 38px;
+  right: 10px;
+  z-index: 4;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+.ba-aura-badge.aura-small {
+  background: rgba(14, 165, 233, 0.9);
+}
+
+.ba-aura-badge.aura-mangan {
+  background: rgba(168, 85, 247, 0.94);
+}
+
+.ba-aura-badge.aura-danger {
+  background: linear-gradient(135deg, #dc2626, #b45309);
+  border: 1px solid #fde68a;
+}
+
+.ba-table-portrait-slot.aura-danger {
+  box-shadow: inset 0 0 0 3px #ef4444;
+}
+
+.ba-table-portrait-slot.aura-mangan {
+  box-shadow: inset 0 0 0 2.5px #a855f7;
+}
+
 .ba-call-shout-pill {
   position: absolute;
   left: 50%;
@@ -890,7 +925,7 @@ button:focus-visible {
   overflow: hidden;
 }
 
-/* 天凤 HTML5 经典蓝桌（约 1.12:1 紧凑准正方形，满屏高效利用像素） */
+/* 天凤 HTML5 经典蓝桌（约 1.14:1 紧凑准正方形，支持领域/形态氛围特效） */
 .th-table-board {
   position: relative;
   width: min(calc(100vw - 344px), calc(100vh * 1.14));
@@ -904,6 +939,123 @@ button:focus-visible {
   justify-content: space-between;
   align-items: center;
   overflow: hidden;
+  transition: box-shadow 350ms ease;
+}
+
+.th-table-board.is-haitei-domain {
+  box-shadow: inset 0 0 70px rgba(139, 92, 246, 0.55), inset 0 0 0 3px rgba(196, 181, 253, 0.55);
+}
+
+.th-table-board.is-still-water {
+  box-shadow: inset 0 0 65px rgba(56, 189, 248, 0.42), inset 0 0 0 3px rgba(251, 191, 36, 0.48);
+}
+
+.th-field-status-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.th-field-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.th-field-pill.is-domain {
+  background: linear-gradient(90deg, rgba(109, 40, 217, 0.92), rgba(76, 29, 149, 0.92));
+  border: 1px solid #c4b5fd;
+}
+
+.th-field-pill.is-still-water {
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.92), rgba(180, 83, 9, 0.88));
+  border: 1px solid #fde68a;
+}
+
+/* 超能力发动 Cut-in 横幅（不拦截鼠标点击） */
+.th-cutin-banner {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  min-width: 340px;
+  max-width: 88%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 22px;
+  border-radius: 14px;
+  background: linear-gradient(115deg, rgba(12, 24, 42, 0.94) 0%, rgba(22, 42, 72, 0.94) 100%);
+  border: 2px solid var(--cutin-accent, #38bdf8);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 26px var(--cutin-accent, #38bdf8);
+  pointer-events: none;
+  animation: thCutInSlide 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes thCutInSlide {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.th-cutin-emblem {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: #ffffff;
+  background: var(--cutin-accent, #38bdf8);
+  box-shadow: 0 0 16px var(--cutin-accent, #38bdf8);
+}
+
+.th-cutin-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.th-cutin-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.th-cutin-top strong {
+  font-size: 1.08rem;
+  color: #ffffff;
+}
+
+.th-cutin-skill {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: var(--cutin-accent, #7dd3fc);
+}
+
+.th-cutin-quote {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #e2e8f0;
 }
 
 /* 左上角天凤风紧凑局数与宝牌栏 */
@@ -1568,6 +1720,44 @@ button:focus-visible {
 
 .th-call-btn.is-kan {
   background: linear-gradient(180deg, #6366f1, #4338ca);
+}
+
+.th-call-btn.is-superpower {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  border-color: #ddd6fe;
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.65);
+}
+
+.th-hint-pill.is-ability {
+  color: #e0f2fe;
+  background: rgba(14, 48, 84, 0.86);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.th-hand-slot {
+  position: relative;
+  display: inline-flex;
+  transition: opacity 130ms ease;
+}
+
+.th-nodoka-best-tag {
+  position: absolute;
+  top: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #ec4899;
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(236, 72, 153, 0.5);
+  pointer-events: none;
 }
 
 .th-call-btn.is-skip {

@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { LogOut, Menu, RefreshCw, SlidersHorizontal, Trophy, Users, X } from 'lucide-react';
+import { LogOut, Menu, RefreshCw, SlidersHorizontal, Sparkles, Trophy, Users, X } from 'lucide-react';
+import {
+  analyzeNodokaDiscards,
+  checkHisaBadWait,
+  evaluateHandAura,
+  type SuperpowerCutIn,
+} from '../../engine/abilities';
 import { SEAT_WIND_LABELS } from '../../engine/characters';
 import {
   advanceToNextRound,
@@ -13,6 +19,8 @@ import {
   executePon,
   executeSelfKan,
   getActiveDoraIndicators,
+  getActiveDoraKinds,
+  getPublicVisibleCounts,
   getRiichiDiscardableIds,
   getSelfKanOptions,
   isPlayerFuriten,
@@ -142,6 +150,9 @@ export function MatchPreviewTable({
     seq: number;
   } | null>(null);
 
+  /** 超能力 Cut-in 演出横幅（2.1 秒后自动收起，不阻挡点击） */
+  const [activeCutIn, setActiveCutIn] = useState<SuperpowerCutIn | null>(null);
+
   // 天凤风 4 个快捷开关
   const [autoSort, setAutoSort] = useState(true);
   const [autoWin, setAutoWin] = useState(false);
@@ -165,6 +176,17 @@ export function MatchPreviewTable({
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [match.lastAnnouncement]);
+
+  // 超能力 Cut-in 演出持续 2.1 秒后自动消失
+  useEffect(() => {
+    const cut = match.lastCutIn;
+    if (!cut) return;
+    setActiveCutIn(cut);
+    const timer = window.setTimeout(() => {
+      setActiveCutIn((curr) => (curr?.id === cut.id ? null : curr));
+    }, 2100);
+    return () => window.clearTimeout(timer);
+  }, [match.lastCutIn]);
 
   // 退出鸣牌阶段时自动收起吃牌组合面板
   useEffect(() => {
@@ -235,6 +257,62 @@ export function MatchPreviewTable({
     () => humanTenpaiWaits.length > 0 && isPlayerFuriten(bottomPlayer),
     [humanTenpaiWaits, bottomPlayer],
   );
+
+  const visibleCounts = useMemo(() => getPublicVisibleCounts(match), [match]);
+  const activeDoraKinds = useMemo(() => getActiveDoraKinds(match, false), [match]);
+
+  /** 原村和【牌效导航】：轮到自家出牌时实时标注最高牌效切牌 */
+  const nodokaAdvice = useMemo(() => {
+    if (
+      !rules.enableSuperpowers ||
+      bottomPlayer.character.id !== 'nodoka' ||
+      !isHumanTurn ||
+      bottomPlayer.isRiichi
+    ) {
+      return null;
+    }
+    return analyzeNodokaDiscards(
+      bottomPlayer.hand,
+      bottomPlayer.drawnTile,
+      bottomPlayer.melds,
+      visibleCounts,
+      bottomPlayer.forbiddenDiscardKinds,
+    );
+  }, [
+    rules.enableSuperpowers,
+    bottomPlayer.character.id,
+    bottomPlayer.hand,
+    bottomPlayer.drawnTile,
+    bottomPlayer.melds,
+    bottomPlayer.isRiichi,
+    bottomPlayer.forbiddenDiscardKinds,
+    isHumanTurn,
+    visibleCounts,
+  ]);
+
+  /** 竹井久【恶听】实时检测 */
+  const hisaBadWaitInfo = useMemo(() => {
+    if (
+      !rules.enableSuperpowers ||
+      bottomPlayer.character.id !== 'hisa' ||
+      humanTenpaiWaits.length === 0
+    ) {
+      return null;
+    }
+    const res = checkHisaBadWait({
+      hand: bottomPlayer.hand,
+      melds: bottomPlayer.melds,
+      visibleCounts,
+    });
+    return res.isBadWait ? res : null;
+  }, [
+    rules.enableSuperpowers,
+    bottomPlayer.character.id,
+    bottomPlayer.hand,
+    bottomPlayer.melds,
+    humanTenpaiWaits.length,
+    visibleCounts,
+  ]);
 
   // 核心驱动：鸣牌询问处理 + 玩家快捷自动 + AI 两段式抽牌动画
   useEffect(() => {
@@ -426,11 +504,24 @@ export function MatchPreviewTable({
     const shout =
       activeBanner && activeBanner.seatIndex === player.seatIndex ? activeBanner.text : null;
 
+    // 天江衣【手牌感应】：玩家选择天江衣时，可感知其他三家手牌气场（大牌 / 小牌）
+    const aura =
+      rules.enableSuperpowers &&
+      bottomPlayer.character.id === 'koromo' &&
+      !player.isHuman
+        ? evaluateHandAura({
+            hand: player.hand,
+            melds: player.melds,
+            isRiichi: player.isRiichi,
+            doraKinds: activeDoraKinds,
+          })
+        : null;
+
     return (
       <div
         className={`ba-table-portrait-slot ${player.isHuman ? 'is-self' : ''} ${
           isTurn ? 'is-active-seat' : ''
-        }`}
+        } ${aura && aura.level !== 'none' ? `aura-${aura.level}` : ''}`}
       >
         <CharacterPortrait
           character={player.character}
@@ -442,6 +533,11 @@ export function MatchPreviewTable({
           <small>{seatTag}</small>
         </div>
         {player.isRiichi && <div className="ba-slot-riichi-tag">立直</div>}
+        {aura && aura.level !== 'none' && (
+          <div className={`ba-aura-badge aura-${aura.level}`} title={`预估约 ${aura.estimatedHan} 番`}>
+            {aura.label}
+          </div>
+        )}
         {shout && <div className="ba-call-shout-pill">{shout}</div>}
         <div className="ba-slot-nameplate">
           <div className="ba-slot-name-row">
@@ -523,9 +619,47 @@ export function MatchPreviewTable({
         {renderPortraitPane(leftPlayer, '上家')}
       </aside>
 
-      {/* 中间：天凤经典蓝桌（完整支持吃/碰/明暗加杠） */}
+      {/* 中间：天凤经典蓝桌（完整接入 M3 六角色超能力与领域氛围） */}
       <main className="ba-table-center-stage">
-        <div className="th-table-board">
+        <div
+          className={`th-table-board ${
+            match.haiteiDomainOwner !== null ? 'is-haitei-domain' : ''
+          } ${match.stillWaterOwner !== null ? 'is-still-water' : ''}`}
+        >
+          {/* 顶部中央：领域 / 形态生效提示条 */}
+          {(match.haiteiDomainOwner !== null || match.stillWaterOwner !== null) && (
+            <div className="th-field-status-bar">
+              {match.haiteiDomainOwner !== null && (
+                <span className="th-field-pill is-domain">
+                  <Sparkles size={13} /> 海底领域 · 魔王的威压（三家4向听起手且受压·原村和免疫）
+                </span>
+              )}
+              {match.stillWaterOwner !== null && (
+                <span className="th-field-pill is-still-water">
+                  <Sparkles size={13} /> 治水透华 · 余 {match.stillWaterRemainingRounds} 局（禁吃碰明加杠·暗杠可用·原村和免疫）
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* 超能力 Cut-in 动画横幅（不阻挡牌桌操作） */}
+          {activeCutIn && (
+            <div
+              key={activeCutIn.id}
+              className="th-cutin-banner"
+              style={{ '--cutin-accent': activeCutIn.accentColor } as React.CSSProperties}
+              aria-live="polite"
+            >
+              <div className="th-cutin-emblem">{activeCutIn.characterName.slice(-1)}</div>
+              <div className="th-cutin-body">
+                <div className="th-cutin-top">
+                  <strong>{activeCutIn.characterName}</strong>
+                  <span className="th-cutin-skill">【{activeCutIn.abilityName}】</span>
+                </div>
+                <p className="th-cutin-quote">{activeCutIn.quote}</p>
+              </div>
+            </div>
+          )}
           {/* 左上角：局数、本场与 5 枚宝牌指示槽 */}
           <div className="th-hud-tl">
             <div className="th-hud-round">
@@ -855,7 +989,7 @@ export function MatchPreviewTable({
             )}
 
             <div className="th-action-strip">
-              {/* 左侧：选牌枚数统计 / 听牌与回合提示 */}
+              {/* 左侧：选牌枚数统计 / 角色超能力状态 / 听牌与回合提示 */}
               <div className="th-status-hints">
                 {hoveredStats && (
                   <span className="th-hint-pill is-inspect">
@@ -867,6 +1001,51 @@ export function MatchPreviewTable({
                     <em className="th-remain-tag">未见余 {hoveredStats.unseenRemain} 枚</em>
                   </span>
                 )}
+                {!hoveredStats && rules.enableSuperpowers && bottomPlayer.character.id === 'saki' && (
+                  <span className="th-hint-pill is-ability">
+                    对子成面 余 {Math.max(0, 3 - bottomPlayer.sakiTripletTriggers)}/3 ·{' '}
+                    {humanTenpaiWaits.length > 0 ? '听牌开杠必岭上开花' : '开杠补有效张'}
+                  </span>
+                )}
+                {!hoveredStats && rules.enableSuperpowers && bottomPlayer.character.id === 'yuuki' && (
+                  <span className="th-hint-pill is-ability">
+                    {match.roundWind === 'east' ? '东场爆发中' : '南场（东场能力休眠）'}
+                  </span>
+                )}
+                {!hoveredStats && rules.enableSuperpowers && nodokaAdvice && (
+                  <span className="th-hint-pill is-ability">
+                    牌效导航 · 最优进张 {nodokaAdvice.bestUkeire} 枚
+                  </span>
+                )}
+                {!hoveredStats && rules.enableSuperpowers && hisaBadWaitInfo && (
+                  <span className="th-hint-pill is-tenpai">
+                    恶听生效（{hisaBadWaitInfo.reason}）· 下巡必摸
+                  </span>
+                )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'hisa' &&
+                  !hisaBadWaitInfo &&
+                  bottomPlayer.hisaAdversityCharge > 0 && (
+                    <span className="th-hint-pill is-ability">
+                      逆境蓄力 ×{bottomPlayer.hisaAdversityCharge}
+                    </span>
+                  )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'koromo' && (
+                    <span className="th-hint-pill is-ability">
+                      {match.haiteiDomainOwner === humanIndex
+                        ? '海底领域生效中 · 三家受压/海底必和'
+                        : `手牌感应中 · 海底领域将于${roundWindLabel}4局自动发动`}
+                    </span>
+                  )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'touka' &&
+                  bottomPlayer.toukaWelcomeActive && (
+                    <span className="th-hint-pill is-tenpai">欢迎光临 · 一发自摸大幅提升</span>
+                  )}
                 {riichiSelecting && (
                   <span className="th-hint-pill is-warn">请选择一张高亮牌打出以宣告立直</span>
                 )}
@@ -1042,6 +1221,9 @@ export function MatchPreviewTable({
                     (!riichiSelecting || riichiDiscardableIds.includes(tile.id));
                   const isRiichiTarget =
                     riichiSelecting && riichiDiscardableIds.includes(tile.id);
+                  const isNodokaBest =
+                    !riichiSelecting &&
+                    Boolean(nodokaAdvice?.bestDiscardIds.includes(tile.id));
                   return (
                     <div
                       key={tile.id}
@@ -1053,12 +1235,13 @@ export function MatchPreviewTable({
                       onMouseEnter={() => setHoveredKind(tile.kind)}
                       onMouseLeave={() => setHoveredKind(null)}
                     >
+                      {isNodokaBest && <span className="th-nodoka-best-tag">最优</span>}
                       <MahjongTile
                         code={tile.code}
                         size="lg"
                         pose="standing"
                         interactive={canClick}
-                        highlighted={isRiichiTarget}
+                        highlighted={isRiichiTarget || isNodokaBest}
                         onClick={() => handleTileClick(tile.id, tile.kind)}
                       />
                     </div>
@@ -1080,23 +1263,33 @@ export function MatchPreviewTable({
                   onMouseLeave={() => setHoveredKind(null)}
                 >
                   {bottomPlayer.drawnTile ? (
-                    <MahjongTile
-                      code={bottomPlayer.drawnTile.code}
-                      size="lg"
-                      pose="standing"
-                      interactive={
-                        isHumanTurn &&
-                        (!riichiSelecting ||
-                          riichiDiscardableIds.includes(bottomPlayer.drawnTile.id))
-                      }
-                      highlighted={
-                        riichiSelecting &&
-                        riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)
-                      }
-                      onClick={() =>
-                        handleTileClick(bottomPlayer.drawnTile!.id, bottomPlayer.drawnTile!.kind)
-                      }
-                    />
+                    <>
+                      {!riichiSelecting &&
+                        Boolean(nodokaAdvice?.bestDiscardIds.includes(bottomPlayer.drawnTile.id)) && (
+                          <span className="th-nodoka-best-tag">最优</span>
+                        )}
+                      <MahjongTile
+                        code={bottomPlayer.drawnTile.code}
+                        size="lg"
+                        pose="standing"
+                        interactive={
+                          isHumanTurn &&
+                          (!riichiSelecting ||
+                            riichiDiscardableIds.includes(bottomPlayer.drawnTile.id))
+                        }
+                        highlighted={
+                          (riichiSelecting &&
+                            riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)) ||
+                          (!riichiSelecting &&
+                            Boolean(
+                              nodokaAdvice?.bestDiscardIds.includes(bottomPlayer.drawnTile.id),
+                            ))
+                        }
+                        onClick={() =>
+                          handleTileClick(bottomPlayer.drawnTile!.id, bottomPlayer.drawnTile!.kind)
+                        }
+                      />
+                    </>
                   ) : (
                     <div className="th-drawn-placeholder" aria-hidden="true" />
                   )}

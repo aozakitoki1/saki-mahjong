@@ -1,4 +1,23 @@
 import {
+  analyzeNodokaDiscards,
+  applySakiRinshanHook,
+  buildFourShantenHandFromPool,
+  buildGoodShapeIishantenFromPool,
+  buildGoodShapeRyanshantenFromPool,
+  buildSakiTwoPairsHandFromPool,
+  buildTenhouHandFromPool,
+  checkHisaBadWait,
+  isImmuneToOpponentAbilities,
+  isToukaWelcomeEligible,
+  shouldActivateStillWater,
+  suppressOpponentDraw,
+  swapEffectiveTileToFront,
+  swapWinningTileToFront,
+  trySakiKakanTileSwap,
+  trySakiPairToTripletSwap,
+  type SuperpowerCutIn,
+} from './abilities';
+import {
   calculateShanten,
   chooseAiDiscard,
   evaluateHandWin,
@@ -38,15 +57,22 @@ export interface PlayerRoundState {
   isRiichi: boolean;
   ippatsuEligible: boolean;
   tempFuriten: boolean;
-  /** 刚鸣牌后的食替禁切牌种列表，出牌后立即清空 */
   forbiddenDiscardKinds: number[];
+  /** 宫永咲【对子成面】本局已触发次数（最多 3 次）与冷却巡数 */
+  sakiTripletTriggers: number;
+  sakiTripletCooldown: number;
+  /** 原村和打出最优牌效后获得下巡进张加成 */
+  nodokaOptimalBonus: boolean;
+  /** 竹井久逆牌效蓄力层数（0..3） */
+  hisaAdversityCharge: number;
+  /** 龙门渕透华【欢迎光临】确定 4 番以上立直已激活 */
+  toukaWelcomeActive: boolean;
 }
 
 export interface ChiOption {
   id: string;
   consumeTiles: [TileInstance, TileInstance];
   label: string;
-  /** 吃牌后因食替禁止立刻打出的牌种 */
   forbiddenKinds: number[];
 }
 
@@ -62,7 +88,6 @@ export interface PendingCallOffer {
   fromSeatIndex: number;
   tile: TileInstance;
   isChankan: boolean;
-  /** 若来自加杠抢杠询问，跳过后需为该座位执行岭上补牌 */
   pendingKakanSeat: number | null;
   options: SeatCallOption[];
 }
@@ -107,22 +132,49 @@ export interface MatchState {
   doraIndicatorCount: number;
   totalKans: number;
   lastDrawWasRinshan: boolean;
+  /** 天江衣【海底领域】当前小局领域持有者（东4/南4及连庄自动必定发动） */
+  haiteiDomainOwner: number | null;
+  /** 龙门渕透华【治水透华】本局开启者（全场禁吃/碰/明杠/加杠，暗杠不禁用，原村和免疫） */
+  stillWaterOwner: number | null;
+  /** 【治水透华】剩余生效小局数（触发时为 3，含本局；每进入新小局/连庄递减，归 0 取消） */
+  stillWaterRemainingRounds: number;
+  /** 本场对局是否已触发过【治水透华】，防止 3 局结束后立刻无限重触发 */
+  stillWaterTriggered: boolean;
+  /** 庄家起手第 1 巡是否处于天和窗口 */
+  isFirstDealerDraw: boolean;
   players: [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
   currentTurn: number;
   phase: RoundPhase;
   lastDiscard: { seatIndex: number; tile: TileInstance } | null;
   pendingCallOffer: PendingCallOffer | null;
-  /** 最近一次吃/碰/杠/立直提示，便于玩家注意桌上动态 */
   lastAnnouncement: { seatIndex: number; text: string; seq: number } | null;
+  lastCutIn: SuperpowerCutIn | null;
   lastResult: RoundResult | null;
 }
 
 const WIND_ORDER: SeatWind[] = ['east', 'south', 'west', 'north'];
 
 let announcementSeq = 1;
+let cutInSeq = 1;
 
 function makeAnnouncement(seatIndex: number, text: string) {
   return { seatIndex, text, seq: announcementSeq++ };
+}
+
+function makeCutIn(
+  player: PlayerRoundState,
+  abilityName: string,
+  quote?: string,
+): SuperpowerCutIn {
+  return {
+    id: cutInSeq++,
+    seatIndex: player.seatIndex,
+    characterId: player.character.id,
+    characterName: player.character.name,
+    abilityName,
+    quote: quote ?? player.character.quote,
+    accentColor: player.character.accentColor,
+  };
 }
 
 export function getSeatWindFor(seatIndex: number, dealerIndex: number): SeatWind {
@@ -157,6 +209,26 @@ export function getActiveDoraKinds(state: MatchState, includeUra: boolean): numb
   return allInds.map((t) => doraKindFromIndicator(t.kind));
 }
 
+/** 统计当前桌上所有公开可见的牌（牌河 + 公开副露 + 表宝牌指示牌） */
+export function getPublicVisibleCounts(state: MatchState): number[] {
+  const counts = new Array<number>(34).fill(0);
+  for (const p of state.players) {
+    for (const d of p.discards) {
+      counts[d.tile.kind]++;
+    }
+    for (const m of p.melds) {
+      m.tiles.forEach((t, idx) => {
+        const hiddenAnkan = m.type === 'ankan' && (idx === 0 || idx === 3);
+        if (!hiddenAnkan) counts[t.kind]++;
+      });
+    }
+  }
+  for (const ind of getActiveDoraIndicators(state)) {
+    counts[ind.kind]++;
+  }
+  return counts;
+}
+
 export function isPlayerFuriten(player: PlayerRoundState): boolean {
   if (player.tempFuriten) return true;
   const waits = getTenpaiWaits(player.hand, player.melds);
@@ -165,7 +237,6 @@ export function isPlayerFuriten(player: PlayerRoundState): boolean {
   return waits.some((w) => discardedKinds.has(w));
 }
 
-/** 查询当前行动玩家能否声明立直（必须门清，允许暗杠），以及可选切出的牌 id */
 export function getRiichiDiscardableIds(state: MatchState, seatIndex: number): string[] {
   const p = state.players[seatIndex];
   if (p.isRiichi || !isPlayerMenzen(p)) return [];
@@ -186,7 +257,7 @@ export function getRiichiDiscardableIds(state: MatchState, seatIndex: number): s
   return validIds;
 }
 
-/** 查询当前行动玩家本回合可执行的暗杠 / 加杠选项 */
+/** 查询当前行动玩家可执行的暗杠 / 加杠选项（治水透华期间禁用加杠，暗杠不禁用，原村和免疫） */
 export function getSelfKanOptions(state: MatchState, seatIndex: number): SelfKanOption[] {
   if (state.phase !== 'awaiting_discard' || state.currentTurn !== seatIndex) return [];
   if (state.totalKans >= 4 || state.liveWall.length === 0) return [];
@@ -195,7 +266,7 @@ export function getSelfKanOptions(state: MatchState, seatIndex: number): SelfKan
   const all = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
   const options: SelfKanOption[] = [];
 
-  // 1. 暗杠检查
+  // 1. 暗杠（治水透华不禁用暗杠）
   const byKind = new Map<number, TileInstance[]>();
   for (const t of all) {
     const list = byKind.get(t.kind) ?? [];
@@ -206,7 +277,6 @@ export function getSelfKanOptions(state: MatchState, seatIndex: number): SelfKan
   for (const [kind, tiles] of byKind.entries()) {
     if (tiles.length === 4) {
       if (p.isRiichi) {
-        // 立直后仅允许对刚摸到的第 4 张暗杠，且不能改变听牌结构
         if (!p.drawnTile || p.drawnTile.kind !== kind) continue;
         const oldWaits = getTenpaiWaits(p.hand, p.melds);
         const remHand = all.filter((t) => t.kind !== kind);
@@ -231,8 +301,12 @@ export function getSelfKanOptions(state: MatchState, seatIndex: number): SelfKan
     }
   }
 
-  // 2. 加杠检查（仅非立直状态下）
-  if (!p.isRiichi) {
+  // 2. 加杠（治水透华期间禁用加杠，原村和免疫）
+  const kakanBlockedByStillWater =
+    state.stillWaterOwner !== null &&
+    !isImmuneToOpponentAbilities(p.character.id, state.rules);
+
+  if (!p.isRiichi && !kakanBlockedByStillWater) {
     for (const meld of p.melds) {
       if (meld.type !== 'pon') continue;
       const k = meld.tiles[0].kind;
@@ -257,6 +331,11 @@ export function evaluateTsumoFor(state: MatchState, seatIndex: number): WinEvalu
   const concealed = [...p.hand, p.drawnTile];
   if (concealed.length !== 14 - p.melds.length * 3) return null;
 
+  const isKoromoDomainFinalDraw =
+    state.rules.enableSuperpowers &&
+    state.haiteiDomainOwner === seatIndex &&
+    state.liveWall.length <= 3;
+
   const evalRes = evaluateHandWin({
     concealedTiles: concealed,
     melds: p.melds,
@@ -264,9 +343,10 @@ export function evaluateTsumoFor(state: MatchState, seatIndex: number): WinEvalu
     isTsumo: true,
     isRiichi: p.isRiichi,
     isIppatsu: p.ippatsuEligible,
-    isLastTile: state.liveWall.length === 0,
+    isLastTile: state.liveWall.length === 0 || isKoromoDomainFinalDraw,
     isRinshan: state.lastDrawWasRinshan,
     isChankan: false,
+    isTenhou: state.isFirstDealerDraw && seatIndex === state.dealerIndex,
     openTanyao: state.rules.openTanyao,
     isDealer: seatIndex === state.dealerIndex,
     seatWind: p.seatWind,
@@ -313,40 +393,23 @@ function findChiOptions(hand: TileInstance[], targetTile: TileInstance): ChiOpti
   const shapes: { a: number; b: number; forbidden: number[] }[] = [];
 
   if (num >= 2) {
-    // [k-2, k-1] 吃 k；食替禁切 k 与 k-3（若存在）
-    shapes.push({
-      a: k - 2,
-      b: k - 1,
-      forbidden: num >= 3 ? [k, k - 3] : [k],
-    });
+    shapes.push({ a: k - 2, b: k - 1, forbidden: num >= 3 ? [k, k - 3] : [k] });
   }
   if (num >= 1 && num <= 7) {
-    // [k-1, k+1] 嵌张吃 k；食替禁切 k
-    shapes.push({
-      a: k - 1,
-      b: k + 1,
-      forbidden: [k],
-    });
+    shapes.push({ a: k - 1, b: k + 1, forbidden: [k] });
   }
   if (num <= 6) {
-    // [k+1, k+2] 吃 k；食替禁切 k 与 k+3（若存在）
-    shapes.push({
-      a: k + 1,
-      b: k + 2,
-      forbidden: num <= 5 ? [k, k + 3] : [k],
-    });
+    shapes.push({ a: k + 1, b: k + 2, forbidden: num <= 5 ? [k, k + 3] : [k] });
   }
 
   const options: ChiOption[] = [];
   for (const s of shapes) {
-    // 优先选取普通牌，若只有赤 5 则用赤 5
     const tileA =
       hand.find((t) => t.kind === s.a && !t.isRed) ?? hand.find((t) => t.kind === s.a);
     const tileB =
       hand.find((t) => t.kind === s.b && !t.isRed) ?? hand.find((t) => t.kind === s.b);
     if (!tileA || !tileB) continue;
 
-    // 确保吃完后手里仍有非食替牌可切
     const remaining = hand.filter((t) => t.id !== tileA.id && t.id !== tileB.id);
     if (!remaining.some((t) => !s.forbidden.includes(t.kind))) continue;
 
@@ -361,7 +424,6 @@ function findChiOptions(hand: TileInstance[], targetTile: TileInstance): ChiOpti
   return options;
 }
 
-/** 初始化全新一整场对局 */
 export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchState {
   const dealerIndex = Math.max(
     0,
@@ -382,6 +444,11 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     ippatsuEligible: false,
     tempFuriten: false,
     forbiddenDiscardKinds: [] as number[],
+    sakiTripletTriggers: 0,
+    sakiTripletCooldown: 0,
+    nodokaOptimalBonus: false,
+    hisaAdversityCharge: 0,
+    toukaWelcomeActive: false,
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
   return dealRound({
@@ -396,39 +463,160 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     doraIndicatorCount: 1,
     totalKans: 0,
     lastDrawWasRinshan: false,
+    haiteiDomainOwner: null,
+    stillWaterOwner: null,
+    stillWaterRemainingRounds: 0,
+    stillWaterTriggered: false,
+    isFirstDealerDraw: true,
     players: initialPlayers,
     currentTurn: dealerIndex,
     phase: 'awaiting_discard',
     lastDiscard: null,
     pendingCallOffer: null,
     lastAnnouncement: null,
+    lastCutIn: null,
     lastResult: null,
   });
 }
 
-/** 洗牌发 136 张牌并让庄家摸第 14 张 */
+/** 洗牌发 136 张牌（接入片冈优希东场配牌与龙门渕透华治水透华） */
 export function dealRound(base: MatchState): MatchState {
   const shuffled = shuffleDeck(createFullDeck(base.rules.redDora));
   const deadWall = shuffled.slice(0, 14);
-  const liveWall = shuffled.slice(14);
+  const pool = shuffled.slice(14);
 
-  const players = base.players.map((p, idx) => {
-    const rawHand = liveWall.splice(0, 13);
-    return {
-      ...p,
-      seatWind: getSeatWindFor(idx, base.dealerIndex),
-      hand: sortTiles(rawHand),
-      drawnTile: null as TileInstance | null,
-      melds: [] as OpenMeld[],
-      discards: [] as DiscardEntry[],
-      isRiichi: false,
-      ippatsuEligible: false,
-      tempFuriten: false,
-      forbiddenDiscardKinds: [] as number[],
-    };
-  }) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
+  // 龙门渕透华【治水透华】持续 3 小局管理（连庄同样计入小局，满 3 小局 / 3 本场后取消）
+  let stillWaterOwner: number | null = null;
+  let stillWaterRemainingRounds = 0;
+  let stillWaterTriggered = base.stillWaterTriggered;
 
-  const firstDraw = liveWall.shift() ?? null;
+  if (base.rules.enableSuperpowers) {
+    if (base.stillWaterOwner !== null && base.stillWaterRemainingRounds > 1) {
+      // 上一局仍在持续期内 -> 递减 1 局继续生效
+      stillWaterOwner = base.stillWaterOwner;
+      stillWaterRemainingRounds = base.stillWaterRemainingRounds - 1;
+    } else if (base.stillWaterOwner !== null && base.stillWaterRemainingRounds <= 1) {
+      // 已满 3 小局（或连庄 3 本场）-> 效果取消
+      stillWaterOwner = null;
+      stillWaterRemainingRounds = 0;
+    } else if (!base.stillWaterTriggered) {
+      const triggeredSeat = shouldActivateStillWater(base.players, base.rules);
+      if (triggeredSeat !== null) {
+        stillWaterOwner = triggeredSeat;
+        stillWaterRemainingRounds = 3;
+        stillWaterTriggered = true;
+      }
+    }
+  }
+
+  // 天江衣【海底领域】：东 4 局与南 4 局（含连庄）自动必定发动
+  const koromoIdx =
+    base.rules.enableSuperpowers && base.roundNumber === 4
+      ? base.players.findIndex((p) => p.character.id === 'koromo')
+      : -1;
+  const haiteiDomainOwner = koromoIdx !== -1 ? koromoIdx : null;
+
+  let openingCutIn: SuperpowerCutIn | null = null;
+  let preDrawnForDealer: TileInstance | null = null;
+
+  const dealtHands: TileInstance[][] = [[], [], [], []];
+
+  // 按 东 -> 南 -> 西 -> 北 座位顺位依次构建起手牌，严格遵守 136 张牌守恒
+  for (let offset = 0; offset < 4; offset++) {
+    const seatIdx = (base.dealerIndex + offset) % 4;
+    const p = base.players[seatIdx];
+
+    if (base.rules.enableSuperpowers) {
+      // 【魔王的威压】最高发牌覆盖优先级：海底领域开启时，除天江衣与原村和（免疫）外，无视一切其他角色起手能力强制压为 4 向听！
+      if (
+        haiteiDomainOwner !== null &&
+        seatIdx !== haiteiDomainOwner &&
+        !isImmuneToOpponentAbilities(p.character.id, base.rules)
+      ) {
+        const crushedHand = buildFourShantenHandFromPool(pool);
+        if (crushedHand) {
+          dealtHands[seatIdx] = crushedHand;
+          continue;
+        }
+      }
+
+      // 天江衣【海底领域 + 魔王的威压】：东 4 / 南 4（含连庄）自动发动，起手必定两向听好形
+      if (haiteiDomainOwner === seatIdx) {
+        const koromoHand = buildGoodShapeRyanshantenFromPool(pool);
+        if (koromoHand) {
+          dealtHands[seatIdx] = koromoHand;
+          openingCutIn = makeCutIn(
+            p,
+            '海底领域 · 魔王的威压',
+            `「${base.roundWind === 'east' ? '东' : '南'}4局满月升起……感受魔王的威压吧！」`,
+          );
+          continue;
+        }
+      }
+
+      // 片冈优希：东场起手必好形一向听，庄家 4% 概率天和
+      if (p.character.id === 'yuuki' && base.roundWind === 'east') {
+        if (seatIdx === base.dealerIndex && Math.random() < 0.04) {
+          const tenhou = buildTenhouHandFromPool(pool);
+          if (tenhou) {
+            dealtHands[seatIdx] = tenhou.hand13;
+            preDrawnForDealer = tenhou.drawn;
+            openingCutIn = makeCutIn(p, '东场爆发 · 天和！', '「东场可是我的天下哒！起手天和！」');
+            continue;
+          }
+        }
+        const goodHand = buildGoodShapeIishantenFromPool(pool);
+        if (goodHand) {
+          dealtHands[seatIdx] = goodHand;
+          if (!openingCutIn) {
+            openingCutIn = makeCutIn(p, '东场爆发', '「东场可是我的天下哒！」');
+          }
+          continue;
+        }
+      }
+
+      // 宫永咲：开局起手必定带有至少两个对子，便于衔接【对子成面】与【岭上开花】
+      if (p.character.id === 'saki') {
+        const sakiHand = buildSakiTwoPairsHandFromPool(pool);
+        if (sakiHand) {
+          dealtHands[seatIdx] = sakiHand;
+          continue;
+        }
+      }
+
+      // 龙门渕透华【治水透华】：末位且低于 13000 点自动开启 -> 起手必定一向听 + 全场禁鸣
+      if (stillWaterOwner === seatIdx) {
+        const toukaHand = buildGoodShapeIishantenFromPool(pool);
+        if (toukaHand) {
+          dealtHands[seatIdx] = toukaHand;
+          openingCutIn = makeCutIn(p, '治水透华', '「牌河波澜不惊……就由本小姐来终结此局吧！」');
+          continue;
+        }
+      }
+    }
+
+    dealtHands[seatIdx] = pool.splice(0, 13);
+  }
+
+  const players = base.players.map((p, idx) => ({
+    ...p,
+    seatWind: getSeatWindFor(idx, base.dealerIndex),
+    hand: sortTiles(dealtHands[idx]),
+    drawnTile: null as TileInstance | null,
+    melds: [] as OpenMeld[],
+    discards: [] as DiscardEntry[],
+    isRiichi: false,
+    ippatsuEligible: false,
+    tempFuriten: false,
+    forbiddenDiscardKinds: [] as number[],
+    sakiTripletTriggers: 0,
+    sakiTripletCooldown: 0,
+    nodokaOptimalBonus: false,
+    hisaAdversityCharge: 0,
+    toukaWelcomeActive: false,
+  })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
+
+  const firstDraw = preDrawnForDealer ?? pool.shift() ?? null;
   players[base.dealerIndex] = {
     ...players[base.dealerIndex],
     drawnTile: firstDraw,
@@ -436,17 +624,28 @@ export function dealRound(base: MatchState): MatchState {
 
   return {
     ...base,
-    liveWall,
+    liveWall: pool,
     deadWall,
     doraIndicatorCount: 1,
     totalKans: 0,
     lastDrawWasRinshan: false,
+    haiteiDomainOwner,
+    stillWaterOwner,
+    stillWaterRemainingRounds,
+    stillWaterTriggered,
+    isFirstDealerDraw: true,
     players,
     currentTurn: base.dealerIndex,
     phase: 'awaiting_discard',
     lastDiscard: null,
     pendingCallOffer: null,
-    lastAnnouncement: null,
+    lastAnnouncement:
+      stillWaterOwner !== null
+        ? makeAnnouncement(stillWaterOwner, '治水透华！')
+        : haiteiDomainOwner !== null
+          ? makeAnnouncement(haiteiDomainOwner, '海底领域！')
+          : null,
+    lastCutIn: openingCutIn,
     lastResult: null,
   };
 }
@@ -510,7 +709,7 @@ function finishWithExhaustiveDraw(state: MatchState): MatchState {
   };
 }
 
-/** 切牌并收集其余三家的荣和 / 碰 / 杠 / 吃响应 */
+/** 切牌并触发原村和牌效判定、竹井久逆境蓄力、透华【欢迎光临】与【治水透华】禁鸣校验 */
 export function performDiscard(
   state: MatchState,
   seatIndex: number,
@@ -525,6 +724,34 @@ export function performDiscard(
   const declareRiichi = Boolean(options?.declareRiichi && !p.isRiichi && isPlayerMenzen(p));
   const autoSort = options?.autoSort ?? true;
 
+  // 在移除牌前分析原村和最优牌效 / 竹井久逆牌效
+  let nodokaGotOptimal = false;
+  let nextHisaCharge = p.hisaAdversityCharge;
+
+  if (state.rules.enableSuperpowers && (p.character.id === 'nodoka' || p.character.id === 'hisa')) {
+    const visible = getPublicVisibleCounts(state);
+    const advice = analyzeNodokaDiscards(
+      p.hand,
+      p.drawnTile,
+      p.melds,
+      visible,
+      p.forbiddenDiscardKinds,
+    );
+    const chosenEval = advice.byTileId[tileId];
+    if (p.character.id === 'nodoka' && chosenEval?.isBest) {
+      nodokaGotOptimal = true;
+    }
+    if (p.character.id === 'hisa' && chosenEval) {
+      // 打出逆牌效（向听变差或进张大幅减少）时提升逆境蓄力
+      if (
+        chosenEval.shanten > advice.bestShanten ||
+        chosenEval.ukeire <= advice.bestUkeire - 4
+      ) {
+        nextHisaCharge = Math.min(3, p.hisaAdversityCharge + 1);
+      }
+    }
+  }
+
   let discardedTile: TileInstance | null = null;
   let tsumogiri = false;
   let nextHand = [...p.hand];
@@ -536,7 +763,6 @@ export function performDiscard(
     const idx = nextHand.findIndex((t) => t.id === tileId);
     if (idx === -1) return state;
     discardedTile = nextHand[idx];
-    // 校验食替禁切
     if (p.forbiddenDiscardKinds.includes(discardedTile.kind)) {
       return state;
     }
@@ -562,12 +788,35 @@ export function performDiscard(
   let nextPoints = p.points;
   let nextIsRiichi = p.isRiichi;
   let nextIppatsu = false;
+  let nextToukaWelcome = p.toukaWelcomeActive;
+  let nextCutIn = state.lastCutIn;
 
   if (declareRiichi && p.points >= 1000) {
     nextPoints -= 1000;
     nextRiichiSticks += 1;
     nextIsRiichi = true;
     nextIppatsu = true;
+
+    // 龙门渕透华【欢迎光临】：确定 4 番以上立直 -> 一发自摸概率大幅提升
+    if (state.rules.enableSuperpowers && p.character.id === 'touka') {
+      const eligible = isToukaWelcomeEligible({
+        hand13: nextHand,
+        melds: p.melds,
+        seatWind: p.seatWind,
+        roundWind: state.roundWind,
+        doraKinds: getActiveDoraKinds(state, false),
+        openTanyao: state.rules.openTanyao,
+        isDealer: seatIndex === state.dealerIndex,
+      });
+      if (eligible) {
+        nextToukaWelcome = true;
+        nextCutIn = makeCutIn(
+          p,
+          '欢迎光临',
+          '「欢迎光临——请好好欣赏本小姐 4 番以上的立直吧！」',
+        );
+      }
+    }
   }
 
   nextPlayers[seatIndex] = {
@@ -587,6 +836,9 @@ export function performDiscard(
     ippatsuEligible: nextIppatsu,
     tempFuriten: false,
     forbiddenDiscardKinds: [],
+    nodokaOptimalBonus: nodokaGotOptimal,
+    hisaAdversityCharge: nextHisaCharge,
+    toukaWelcomeActive: nextToukaWelcome,
   };
 
   const afterDiscard: MatchState = {
@@ -594,8 +846,10 @@ export function performDiscard(
     players: nextPlayers,
     riichiSticks: nextRiichiSticks,
     lastDrawWasRinshan: false,
+    isFirstDealerDraw: false,
     lastDiscard: { seatIndex, tile: discardedTile },
     lastAnnouncement: declareRiichi ? makeAnnouncement(seatIndex, '立直！') : state.lastAnnouncement,
+    lastCutIn: nextCutIn,
   };
 
   const callOptions: SeatCallOption[] = [];
@@ -610,7 +864,12 @@ export function performDiscard(
     let canDaiminkan = false;
     let chiOptions: ChiOption[] = [];
 
-    if (canCallFromWall && !other.isRiichi) {
+    // 龙门渕透华【治水透华】：禁止吃、碰、明杠（原村和免疫）
+    const openCallsBlocked =
+      afterDiscard.stillWaterOwner !== null &&
+      !isImmuneToOpponentAbilities(other.character.id, afterDiscard.rules);
+
+    if (canCallFromWall && !other.isRiichi && !openCallsBlocked) {
       const sameCount = other.hand.filter((t) => t.kind === discardedTile.kind).length;
       if (sameCount >= 2 && other.hand.some((t) => t.kind !== discardedTile.kind)) {
         canPon = true;
@@ -618,7 +877,6 @@ export function performDiscard(
       if (sameCount >= 3 && afterDiscard.totalKans < 4) {
         canDaiminkan = true;
       }
-      // 仅下家（offset === 1）可以吃牌
       if (offset === 1) {
         chiOptions = findChiOptions(other.hand, discardedTile);
       }
@@ -652,19 +910,39 @@ export function performDiscard(
   return drawForNextSeat(afterDiscard, (seatIndex + 1) % 4);
 }
 
-/** 岭上补牌并翻开新表宝牌指示牌（严格保持 136 张守恒） */
+/** 岭上补牌（接入宫永咲【岭上开花】：未听牌补有效张，听牌必岭上开花） */
 function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
   if (state.totalKans >= 4 || state.liveWall.length === 0) {
     return finishWithExhaustiveDraw(state);
   }
 
-  const rinshanTile = state.deadWall[state.totalKans];
+  const nextDeadWall = [...state.deadWall];
+  const nextLiveWall = [...state.liveWall];
+  const p = state.players[seatIndex];
+  let nextCutIn = state.lastCutIn;
+
+  // 宫永咲【岭上开花】钩子（136 张严格交换守恒）
+  if (state.rules.enableSuperpowers && p.character.id === 'saki') {
+    const res = applySakiRinshanHook({
+      hand: p.hand,
+      melds: p.melds,
+      deadWall: nextDeadWall,
+      liveWall: nextLiveWall,
+      totalKans: state.totalKans,
+    });
+    if (res.mode === 'win') {
+      nextCutIn = makeCutIn(p, '岭上开花', '「岭上……开花！」');
+    } else if (res.mode === 'effective') {
+      nextCutIn = makeCutIn(p, '岭上有效张', '「杠完之后，牌自然会飞过来……」');
+    }
+  }
+
+  const rinshanTile = nextDeadWall[state.totalKans];
   if (!rinshanTile) {
     return finishWithExhaustiveDraw(state);
   }
 
-  // 从活牌山尾部抽 1 张补入王牌边界，活牌山余牌数 -1
-  const nextLiveWall = [...state.liveWall];
+  // 从活牌山尾部抽 1 张维持王牌边界
   nextLiveWall.pop();
 
   const nextPlayers = [...state.players] as [
@@ -675,7 +953,7 @@ function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
   ];
 
   nextPlayers[seatIndex] = {
-    ...nextPlayers[seatIndex],
+    ...p,
     drawnTile: rinshanTile,
     forbiddenDiscardKinds: [],
   };
@@ -683,6 +961,7 @@ function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
   return {
     ...state,
     liveWall: nextLiveWall,
+    deadWall: nextDeadWall,
     totalKans: state.totalKans + 1,
     doraIndicatorCount: Math.min(5, state.doraIndicatorCount + 1),
     lastDrawWasRinshan: true,
@@ -690,16 +969,17 @@ function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
     currentTurn: seatIndex,
     phase: 'awaiting_discard',
     pendingCallOffer: null,
+    lastCutIn: nextCutIn,
   };
 }
 
+/** 摸牌（严格按超能力优先级栈调度：海底必和 / 恶听必摸 / 透华一发 / 海底压制 / 咲对子成面 / 久逆境 / 和牌效） */
 export function drawForNextSeat(state: MatchState, nextSeatIndex: number): MatchState {
   if (state.liveWall.length === 0) {
     return finishWithExhaustiveDraw(state);
   }
 
   const nextWall = [...state.liveWall];
-  const drawn = nextWall.shift()!;
   const nextPlayers = [...state.players] as [
     PlayerRoundState,
     PlayerRoundState,
@@ -707,12 +987,141 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
     PlayerRoundState,
   ];
 
-  nextPlayers[nextSeatIndex] = {
-    ...nextPlayers[nextSeatIndex],
+  let p = { ...nextPlayers[nextSeatIndex] };
+  let nextCutIn = state.lastCutIn;
+
+  if (state.rules.enableSuperpowers) {
+    const waits = getTenpaiWaits(p.hand, p.melds);
+    const reserveBottom =
+      state.haiteiDomainOwner !== null && state.haiteiDomainOwner !== nextSeatIndex;
+
+    let priorityHandled = false;
+
+    // Priority 2A：天江衣【海底领域】自己最后一摸（剩余 <= 4 枚）必自摸海底牌
+    if (
+      state.haiteiDomainOwner === nextSeatIndex &&
+      nextWall.length <= 4 &&
+      waits.length > 0
+    ) {
+      if (swapWinningTileToFront(waits, nextWall, false)) {
+        nextCutIn = makeCutIn(p, '海底捞月', '「海底的月光，已经照在衣的手上了哦。」');
+        priorityHandled = true;
+      }
+    }
+
+    // Priority 2B：竹井久【恶听】嵌张/单骑/剩余<=2枚必定自摸
+    if (!priorityHandled && p.character.id === 'hisa' && waits.length > 0) {
+      const visible = getPublicVisibleCounts(state);
+      const badWait = checkHisaBadWait({ hand: p.hand, melds: p.melds, visibleCounts: visible });
+      if (badWait.isBadWait && swapWinningTileToFront(badWait.waits, nextWall, reserveBottom)) {
+        nextCutIn = makeCutIn(
+          p,
+          `恶听 · ${badWait.reason}`,
+          '「越是糟糕的听牌，反而越容易摸到哦。」',
+        );
+        priorityHandled = true;
+      }
+    }
+
+    // Priority 3A：龙门渕透华【欢迎光临】确定 4 番以上立直 -> 一发自摸概率大幅提升（75%）
+    if (
+      !priorityHandled &&
+      p.character.id === 'touka' &&
+      p.toukaWelcomeActive &&
+      p.ippatsuEligible &&
+      waits.length > 0 &&
+      Math.random() < 0.75
+    ) {
+      if (swapWinningTileToFront(waits, nextWall, reserveBottom)) {
+        priorityHandled = true;
+      }
+    }
+
+    // Priority 3B：天江衣【海底领域】压制其他三家和牌率（原村和绝对免疫！）
+    if (
+      !priorityHandled &&
+      state.haiteiDomainOwner !== null &&
+      state.haiteiDomainOwner !== nextSeatIndex &&
+      !isImmuneToOpponentAbilities(p.character.id, state.rules)
+    ) {
+      if (Math.random() < 0.78) {
+        suppressOpponentDraw(p.hand, p.melds, nextWall);
+        priorityHandled = true;
+      }
+    }
+
+    // Priority 3C：宫永咲【对子成面】优先于【碰后摸加杠牌】
+    if (!priorityHandled && p.character.id === 'saki') {
+      let triggeredTriplet = false;
+      if (waits.length === 0) {
+        if (p.sakiTripletCooldown > 0) {
+          p.sakiTripletCooldown -= 1;
+        } else if (
+          p.sakiTripletTriggers < 3 &&
+          trySakiPairToTripletSwap(p.hand, nextWall, reserveBottom)
+        ) {
+          p.sakiTripletTriggers += 1;
+          p.sakiTripletCooldown = 1;
+          triggeredTriplet = true;
+          priorityHandled = true;
+        }
+      }
+
+      // 未触发摸刻子时，若有碰牌副露且未被治水透华禁用加杠、未达 4 杠上限，则摸入对应第 4 张供加杠
+      if (
+        !triggeredTriplet &&
+        state.totalKans < 4 &&
+        state.stillWaterOwner === null &&
+        !p.isRiichi
+      ) {
+        if (trySakiKakanTileSwap(p.hand, p.melds, nextWall, waits, reserveBottom)) {
+          priorityHandled = true;
+        }
+      }
+    }
+
+    // Priority 3D：竹井久【逆境进张】（处境越恶劣/逆牌效后越易进张）
+    if (!priorityHandled && p.character.id === 'hisa' && waits.length === 0) {
+      const shanten = calculateShanten(p.hand, p.melds);
+      if (p.hisaAdversityCharge > 0 || shanten >= 3) {
+        const prob = Math.min(0.85, 0.35 + p.hisaAdversityCharge * 0.2);
+        if (Math.random() < prob && swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+          p.hisaAdversityCharge = Math.max(0, p.hisaAdversityCharge - 1);
+          priorityHandled = true;
+        }
+      }
+    }
+
+    // Priority 3E：原村和【牌效提升】（按最优牌效打牌时稳步提升下巡进张率）
+    if (!priorityHandled && p.character.id === 'nodoka' && p.nodokaOptimalBonus && waits.length === 0) {
+      p.nodokaOptimalBonus = false;
+      if (Math.random() < 0.38) {
+        swapEffectiveTileToFront(p.hand, p.melds, nextWall, false);
+        priorityHandled = true;
+      }
+    }
+
+    // Priority 3F：天江衣【海底领域】辅助自身在海底前进入听牌
+    if (
+      !priorityHandled &&
+      state.haiteiDomainOwner === nextSeatIndex &&
+      waits.length === 0 &&
+      nextWall.length <= 28
+    ) {
+      if (Math.random() < 0.62) {
+        swapEffectiveTileToFront(p.hand, p.melds, nextWall, false);
+      }
+    }
+  }
+
+  const drawn = nextWall.shift()!;
+  p = {
+    ...p,
     drawnTile: drawn,
-    tempFuriten: nextPlayers[nextSeatIndex].isRiichi ? nextPlayers[nextSeatIndex].tempFuriten : false,
+    tempFuriten: p.isRiichi ? p.tempFuriten : false,
     forbiddenDiscardKinds: [],
   };
+  nextPlayers[nextSeatIndex] = p;
 
   return {
     ...state,
@@ -722,10 +1131,10 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
     currentTurn: nextSeatIndex,
     phase: 'awaiting_discard',
     pendingCallOffer: null,
+    lastCutIn: nextCutIn,
   };
 }
 
-/** 执行吃牌（消耗 2 张暗手牌 + 吃入上家弃牌，轮到自己出牌） */
 export function executeChi(state: MatchState, seatIndex: number, chiOptionId: string): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer || offer.isChankan) return state;
@@ -775,7 +1184,6 @@ export function executeChi(state: MatchState, seatIndex: number, chiOptionId: st
   };
 }
 
-/** 执行碰牌（消耗 2 张同种暗手牌 + 碰入弃牌，轮到自己出牌） */
 export function executePon(state: MatchState, seatIndex: number): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer || offer.isChankan) return state;
@@ -793,7 +1201,6 @@ export function executePon(state: MatchState, seatIndex: number): MatchState {
   const caller = nextPlayers[seatIndex];
   const matching = caller.hand
     .filter((t) => t.kind === offer.tile.kind)
-    // 尽量保留赤牌给后面或用普通牌，若仅 2 张则全用
     .sort((a, b) => (a.isRed === b.isRed ? 0 : a.isRed ? 1 : -1));
   const used = matching.slice(0, 2);
   const usedIds = new Set(used.map((t) => t.id));
@@ -829,7 +1236,6 @@ export function executePon(state: MatchState, seatIndex: number): MatchState {
   };
 }
 
-/** 执行大明杠（消耗 3 张同种暗手牌 + 杠入弃牌 -> 岭上补牌 + 翻宝牌） */
 export function executeDaiminkan(state: MatchState, seatIndex: number): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer || offer.isChankan) return state;
@@ -878,7 +1284,6 @@ export function executeDaiminkan(state: MatchState, seatIndex: number): MatchSta
   );
 }
 
-/** 执行暗杠或加杠（加杠先校验抢杠荣和，无人抢杠则立刻岭上补牌） */
 export function executeSelfKan(state: MatchState, seatIndex: number, optionId: string): MatchState {
   if (state.phase !== 'awaiting_discard' || state.currentTurn !== seatIndex) return state;
   const opts = getSelfKanOptions(state, seatIndex);
@@ -918,7 +1323,6 @@ export function executeSelfKan(state: MatchState, seatIndex: number, optionId: s
     );
   }
 
-  // 加杠分支
   const addedTile = all.find((t) => t.kind === chosen.kind);
   if (!addedTile) return state;
   const remHand = all.filter((t) => t.id !== addedTile.id);
@@ -942,7 +1346,6 @@ export function executeSelfKan(state: MatchState, seatIndex: number, optionId: s
     lastAnnouncement: makeAnnouncement(seatIndex, '加杠！'),
   };
 
-  // 抢杠荣和检查
   const chankanOptions: SeatCallOption[] = [];
   for (let offset = 1; offset <= 3; offset++) {
     const otherIdx = (seatIndex + offset) % 4;
@@ -974,7 +1377,6 @@ export function executeSelfKan(state: MatchState, seatIndex: number, optionId: s
   return drawRinshanForSeat(afterKakan, seatIndex);
 }
 
-/** 声明自摸和牌 */
 export function declareTsumo(state: MatchState, seatIndex: number): MatchState {
   const evalRes = evaluateTsumoFor(state, seatIndex);
   const p = state.players[seatIndex];
@@ -1028,7 +1430,6 @@ export function declareTsumo(state: MatchState, seatIndex: number): MatchState {
   };
 }
 
-/** 声明荣和（支持普通荣和与抢杠荣和） */
 export function declareRon(state: MatchState, winnerIndex: number): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer) return state;
@@ -1077,7 +1478,6 @@ export function declareRon(state: MatchState, winnerIndex: number): MatchState {
   };
 }
 
-/** 玩家跳过本次鸣牌/荣和询问，交由剩余 AI 按优先级决策或继续下一巡摸牌 */
 export function skipCallOffer(state: MatchState, seatIndex: number): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer) return state;
@@ -1090,7 +1490,6 @@ export function skipCallOffer(state: MatchState, seatIndex: number): MatchState 
     PlayerRoundState,
   ];
 
-  // 跳过荣和触发同巡振听
   if (seatOpt?.canRon) {
     nextPlayers[seatIndex] = {
       ...nextPlayers[seatIndex],
@@ -1119,7 +1518,6 @@ export function skipCallOffer(state: MatchState, seatIndex: number): MatchState 
   });
 }
 
-/** 评估某 AI 是否愿意鸣牌（稳健逻辑：役牌碰 / 副露推进食断或混一色听牌） */
 function shouldAiCallPon(state: MatchState, seatIndex: number, tile: TileInstance): boolean {
   const p = state.players[seatIndex];
   const windKindMap: Record<SeatWind, number> = { east: 27, south: 28, west: 29, north: 30 };
@@ -1129,7 +1527,6 @@ function shouldAiCallPon(state: MatchState, seatIndex: number, tile: TileInstanc
     tile.kind === windKindMap[state.roundWind];
   if (isYakuhai) return true;
 
-  // 食断有效时，若全手牌倾向中张且碰后能大幅降低向听
   if (state.rules.openTanyao && isSimple(tile.kind)) {
     const simpleRatio = p.hand.filter((t) => isSimple(t.kind)).length / Math.max(1, p.hand.length);
     if (simpleRatio >= 0.78) {
@@ -1175,7 +1572,6 @@ function chooseAiChiOption(state: MatchState, seatIndex: number, seatOpt: SeatCa
   return null;
 }
 
-/** 结算所有剩余 AI 对当前鸣牌/荣和询问的响应（优先级：荣和 > 碰/杠 > 吃 > 继续摸牌） */
 export function resolveAiCallsOnOffer(state: MatchState): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer) return state;
@@ -1188,10 +1584,15 @@ export function resolveAiCallsOnOffer(state: MatchState): MatchState {
     return declareRon(state, aiRon.seatIndex);
   }
 
-  // 2. 碰 / 大明杠次之
+  // 2. 碰 / 大明杠（宫永咲 AI 见大明杠必定开杠以发动岭上开花！）
   if (!offer.isChankan) {
     for (const opt of aiOpts) {
-      if (opt.canDaiminkan && shouldAiCallPon(state, opt.seatIndex, offer.tile)) {
+      const charId = state.players[opt.seatIndex].character.id;
+      if (
+        opt.canDaiminkan &&
+        ((state.rules.enableSuperpowers && charId === 'saki') ||
+          shouldAiCallPon(state, opt.seatIndex, offer.tile))
+      ) {
         return executeDaiminkan(state, opt.seatIndex);
       }
       if (opt.canPon && shouldAiCallPon(state, opt.seatIndex, offer.tile)) {
@@ -1208,7 +1609,6 @@ export function resolveAiCallsOnOffer(state: MatchState): MatchState {
     }
   }
 
-  // 全部无人鸣牌
   if (offer.pendingKakanSeat !== null) {
     return drawRinshanForSeat(
       { ...state, pendingCallOffer: null },
@@ -1236,7 +1636,6 @@ export type AiDecision =
       handIndex: number;
     };
 
-/** 仅计算 AI 本步决策，方便 UI 播放手摸切动画 */
 export function decideAiAction(state: MatchState): AiDecision {
   if (state.phase === 'awaiting_call') {
     return { type: 'resolve_call' };
@@ -1252,13 +1651,16 @@ export function decideAiAction(state: MatchState): AiDecision {
     return { type: 'tsumo', seatIndex };
   }
 
-  // 2. 可暗杠/加杠时适度开杠（例如手握暗刻4张或已碰牌加杠）
+  // 2. 可暗杠 / 加杠时开杠（宫永咲立直后只要能暗杠也必开杠岭上开花）
   const kanOpts = getSelfKanOptions(state, seatIndex);
-  if (kanOpts.length > 0 && !p.isRiichi) {
+  if (
+    kanOpts.length > 0 &&
+    (!p.isRiichi || (state.rules.enableSuperpowers && p.character.id === 'saki'))
+  ) {
     return { type: 'self_kan', seatIndex, optionId: kanOpts[0].id };
   }
 
-  // 3. 已立直只能摸切
+  // 4. 已立直只能摸切
   if (p.isRiichi && p.drawnTile) {
     return {
       type: 'discard',
@@ -1270,10 +1672,20 @@ export function decideAiAction(state: MatchState): AiDecision {
     };
   }
 
-  // 4. 满足立直条件宣告立直
+  // 5. 满足立直条件宣告立直（竹井久 AI 优先挑能形成恶听的立直切牌）
   const riichiIds = getRiichiDiscardableIds(state, seatIndex);
   if (riichiIds.length > 0) {
-    const chosenId = riichiIds[0];
+    let chosenId = riichiIds[0];
+    if (state.rules.enableSuperpowers && p.character.id === 'hisa' && riichiIds.length > 1) {
+      const visible = getPublicVisibleCounts(state);
+      const all = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
+      const badWaitChoice = riichiIds.find((cid) => {
+        const rem = all.filter((t) => t.id !== cid);
+        return checkHisaBadWait({ hand: rem, melds: p.melds, visibleCounts: visible }).isBadWait;
+      });
+      if (badWaitChoice) chosenId = badWaitChoice;
+    }
+
     const isTsumogiri = p.drawnTile?.id === chosenId;
     return {
       type: 'discard',
@@ -1285,7 +1697,7 @@ export function decideAiAction(state: MatchState): AiDecision {
     };
   }
 
-  // 5. 按牌效选择切牌（遵守食替限制）
+  // 6. 按牌效选择切牌
   const chosen = chooseAiDiscard(
     p.hand,
     p.drawnTile,
@@ -1306,7 +1718,6 @@ export function decideAiAction(state: MatchState): AiDecision {
   };
 }
 
-/** 进入下一小局或终局 */
 export function advanceToNextRound(state: MatchState): MatchState {
   if (state.phase !== 'round_over' || !state.lastResult) return state;
 

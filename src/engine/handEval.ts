@@ -523,6 +523,7 @@ export function evaluateHandWin(params: {
   isLastTile: boolean;
   isRinshan: boolean;
   isChankan: boolean;
+  isTenhou?: boolean;
   openTanyao: boolean;
   isDealer: boolean;
   seatWind: SeatWind;
@@ -539,6 +540,7 @@ export function evaluateHandWin(params: {
     isLastTile,
     isRinshan,
     isChankan,
+    isTenhou,
     openTanyao,
     isDealer,
     seatWind,
@@ -562,6 +564,20 @@ export function evaluateHandWin(params: {
 
   const isMenzen = melds.every((m) => !m.isOpen);
   const allTiles = [...concealedTiles, ...melds.flatMap((m) => m.tiles)];
+
+  // 天和（庄家起手配牌直接和牌 -> 役满 48000 点）
+  if (isTenhou && isDealer && isTsumo && melds.length === 0) {
+    return {
+      valid: true,
+      yaku: [{ name: '天和', han: 13 }],
+      totalHan: 13,
+      isYakuman: true,
+      tierLabel: '役满',
+      totalPoints: 48000,
+      dealerPay: 16000,
+      nonDealerPay: 16000,
+    };
+  }
 
   // 国士无双（仅门前清无副露）
   if (melds.length === 0 && isKokushiWin(counts)) {

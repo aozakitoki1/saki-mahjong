@@ -1,0 +1,731 @@
+import {
+  calculateShanten,
+  countUkeire,
+  evaluateHandWin,
+  getTenpaiWaits,
+  isCompleteHand,
+  tilesToCounts,
+  type OpenMeld,
+} from './handEval';
+import { isSimple, type TileInstance } from './tiles';
+import type { CharacterId, RoomRules, SeatWind } from './types';
+
+export interface SuperpowerCutIn {
+  id: number;
+  seatIndex: number;
+  characterId: CharacterId;
+  characterName: string;
+  abilityName: string;
+  quote: string;
+  accentColor: string;
+}
+
+export type HandAuraLevel = 'none' | 'small' | 'mangan' | 'danger';
+
+export interface HandAuraInfo {
+  level: HandAuraLevel;
+  label: string;
+  estimatedHan: number;
+}
+
+export interface NodokaDiscardAdvice {
+  bestDiscardIds: string[];
+  bestShanten: number;
+  bestUkeire: number;
+  byTileId: Record<string, { shanten: number; ukeire: number; isBest: boolean }>;
+}
+
+/** 原村和【数字免疫】：绝对不受任何对手超能力负面影响 */
+export function isImmuneToOpponentAbilities(characterId: CharacterId, rules: RoomRules): boolean {
+  return rules.enableSuperpowers && characterId === 'nodoka';
+}
+
+/** 龙门渕透华【治水透华】触发判定：新局开始时处于末位（第4位）且点数 < 13000 点 */
+export function shouldActivateStillWater(
+  players: { character: { id: CharacterId }; points: number }[],
+  rules: RoomRules,
+): number | null {
+  if (!rules.enableSuperpowers) return null;
+  const toukaIdx = players.findIndex((p) => p.character.id === 'touka');
+  if (toukaIdx === -1) return null;
+
+  const toukaPoints = players[toukaIdx].points;
+  if (toukaPoints >= 13000) return null;
+
+  const minPoints = Math.min(...players.map((p) => p.points));
+  if (toukaPoints <= minPoints) {
+    return toukaIdx;
+  }
+  return null;
+}
+
+/** 从现有牌池中抽取 1 张指定牌种（严格守恒，不凭空造牌） */
+function pullKindFromPool(pool: TileInstance[], kind: number): TileInstance | null {
+  const idx = pool.findIndex((t) => t.kind === kind);
+  if (idx === -1) return null;
+  return pool.splice(idx, 1)[0];
+}
+
+function pullRandomMeldFromPool(pool: TileInstance[]): TileInstance[] | null {
+  const suitStarts: number[] = [];
+  for (let s = 0; s < 3; s++) {
+    for (let n = 0; n <= 6; n++) {
+      suitStarts.push(s * 9 + n);
+    }
+  }
+  // 随机打乱尝试顺序
+  for (let i = suitStarts.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [suitStarts[i], suitStarts[j]] = [suitStarts[j], suitStarts[i]];
+  }
+
+  for (const start of suitStarts) {
+    const i0 = pool.findIndex((t) => t.kind === start);
+    const i1 = pool.findIndex((t) => t.kind === start + 1);
+    const i2 = pool.findIndex((t) => t.kind === start + 2);
+    if (i0 !== -1 && i1 !== -1 && i2 !== -1) {
+      const t0 = pullKindFromPool(pool, start)!;
+      const t1 = pullKindFromPool(pool, start + 1)!;
+      const t2 = pullKindFromPool(pool, start + 2)!;
+      return [t0, t1, t2];
+    }
+  }
+  return null;
+}
+
+function pullRandomPairFromPool(pool: TileInstance[], preferSimple = true): TileInstance[] | null {
+  const kinds = Array.from({ length: 34 }, (_, i) => i).filter((k) =>
+    preferSimple ? isSimple(k) : true,
+  );
+  for (let i = kinds.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
+  }
+  for (const k of kinds) {
+    const matches = pool.filter((t) => t.kind === k);
+    if (matches.length >= 2) {
+      return [pullKindFromPool(pool, k)!, pullKindFromPool(pool, k)!];
+    }
+  }
+  return null;
+}
+
+function pullRyanmenFromPool(pool: TileInstance[]): TileInstance[] | null {
+  // 好形两面搭子：23, 34, 45, 56, 67, 78（避开 12 / 89 边张）
+  const starts: number[] = [];
+  for (let s = 0; s < 3; s++) {
+    for (let n = 1; n <= 6; n++) {
+      starts.push(s * 9 + n);
+    }
+  }
+  for (let i = starts.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [starts[i], starts[j]] = [starts[j], starts[i]];
+  }
+  for (const k of starts) {
+    if (pool.some((t) => t.kind === k) && pool.some((t) => t.kind === k + 1)) {
+      return [pullKindFromPool(pool, k)!, pullKindFromPool(pool, k + 1)!];
+    }
+  }
+  return null;
+}
+
+/** 从剩余牌池构建「宫永咲开局起手必带至少两个对子」13 张手牌（严格 136 张守恒） */
+export function buildSakiTwoPairsHandFromPool(pool: TileInstance[]): TileInstance[] | null {
+  const backup = [...pool];
+  const pair1 = pullRandomPairFromPool(pool, false);
+  const pair2 = pullRandomPairFromPool(pool, false);
+  if (!pair1 || !pair2 || pool.length < 9) {
+    pool.splice(0, pool.length, ...backup);
+    return null;
+  }
+  const rest = pool.splice(0, 9);
+  return [...pair1, ...pair2, ...rest];
+}
+
+/** 从剩余牌池构建精准「4 向听」13 张手牌（天江衣【魔王的威压】强制压制对手起手，严格 136 张守恒） */
+export function buildFourShantenHandFromPool(pool: TileInstance[]): TileInstance[] | null {
+  if (pool.length < 13) return null;
+  const backup = [...pool];
+  const hand: TileInstance[] = [];
+
+  // 第一步：优先从牌池挑选分散、少相邻、少对子的牌，快速逼近 4 向听
+  for (let slot = 0; slot < 13; slot++) {
+    let bestIdx = 0;
+    let bestIsolation = -999;
+    const scanLimit = Math.min(pool.length, 48);
+
+    for (let i = 0; i < scanLimit; i++) {
+      const cand = pool[i];
+      let penalty = 0;
+      for (const existing of hand) {
+        if (existing.kind === cand.kind) {
+          penalty += 5;
+        } else if (cand.kind < 27 && existing.kind < 27 && Math.floor(cand.kind / 9) === Math.floor(existing.kind / 9)) {
+          const dist = Math.abs(cand.kind - existing.kind);
+          if (dist === 1) penalty += 4;
+          else if (dist === 2) penalty += 2;
+        }
+      }
+      // 略微加入字牌/幺九分散倾向，避免凑成顺子
+      const isolation = (cand.kind >= 27 ? 1 : 0) - penalty;
+      if (isolation > bestIsolation) {
+        bestIsolation = isolation;
+        bestIdx = i;
+      }
+    }
+    hand.push(pool.splice(bestIdx, 1)[0]);
+  }
+
+  // 第二步：做最多 24 次单牌微调，精准校准到 4 向听（既不过烂到 6 向听，也绝不优于 4 向听）
+  let currentShanten = calculateShanten(hand);
+  for (let iter = 0; iter < 24 && currentShanten !== 4; iter++) {
+    let improved = false;
+    const needWorse = currentShanten < 4;
+
+    for (let hIdx = 0; hIdx < hand.length && !improved; hIdx++) {
+      const removed = hand[hIdx];
+      const probeLimit = Math.min(pool.length, 32);
+      for (let pIdx = 0; pIdx < probeLimit; pIdx++) {
+        hand[hIdx] = pool[pIdx];
+        const nextSh = calculateShanten(hand);
+        const isBetter = needWorse
+          ? nextSh > currentShanten && nextSh <= 4
+          : nextSh < currentShanten && nextSh >= 4;
+        if (isBetter) {
+          pool[pIdx] = removed;
+          currentShanten = nextSh;
+          improved = true;
+          break;
+        }
+      }
+      if (!improved) {
+        hand[hIdx] = removed;
+      }
+    }
+    if (!improved) break;
+  }
+
+  if (hand.length !== 13) {
+    pool.splice(0, pool.length, ...backup);
+    return null;
+  }
+  return hand;
+}
+
+/** 从剩余牌池构建「好形两向听」13 张手牌（天江衣东4/南4海底领域起手，严格 136 张守恒） */
+export function buildGoodShapeRyanshantenFromPool(pool: TileInstance[]): TileInstance[] | null {
+  const backup = [...pool];
+  const hand: TileInstance[] = [];
+
+  const m1 = pullRandomMeldFromPool(pool);
+  const pair = pullRandomPairFromPool(pool, true) ?? pullRandomPairFromPool(pool, false);
+  const r1 = pullRyanmenFromPool(pool);
+  const r2 = pullRyanmenFromPool(pool);
+
+  if (!m1 || !pair || !r1 || !r2 || pool.length < 4) {
+    pool.splice(0, pool.length, ...backup);
+    return null;
+  }
+
+  hand.push(...m1, ...pair, ...r1, ...r2); // 9 张（1面子 + 1雀头 + 2两面好形搭）
+
+  // 逐张补入 4 张尽量保持向听为 2 的牌，确保最终精准两向听好形
+  for (let step = 0; step < 4; step++) {
+    let pickIdx = pool.findIndex((cand) => {
+      const test = [...hand, cand];
+      return calculateShanten(test) >= 2;
+    });
+    if (pickIdx === -1) pickIdx = 0;
+    hand.push(pool.splice(pickIdx, 1)[0]);
+  }
+
+  // 若 13 张碰巧连成 1 向听或更低，尝试用牌池中 1 张孤张替换最后一张回落到 2 向听
+  if (calculateShanten(hand) !== 2) {
+    const last = hand.pop()!;
+    const swapIdx = pool.findIndex((cand) => calculateShanten([...hand, cand]) === 2);
+    if (swapIdx !== -1) {
+      hand.push(pool.splice(swapIdx, 1)[0]);
+      pool.push(last);
+    } else {
+      hand.push(last);
+    }
+  }
+
+  return hand;
+}
+
+/** 从剩余牌池构建「好形一向听」13 张手牌（片冈优希东场 / 治水透华） */
+export function buildGoodShapeIishantenFromPool(pool: TileInstance[]): TileInstance[] | null {
+  const backup = [...pool];
+  const hand: TileInstance[] = [];
+
+  const m1 = pullRandomMeldFromPool(pool);
+  const m2 = pullRandomMeldFromPool(pool);
+  const pair = pullRandomPairFromPool(pool, true) ?? pullRandomPairFromPool(pool, false);
+  const r1 = pullRyanmenFromPool(pool);
+  const r2 = pullRyanmenFromPool(pool);
+
+  if (!m1 || !m2 || !pair || !r1 || !r2) {
+    pool.splice(0, pool.length, ...backup);
+    return null;
+  }
+
+  hand.push(...m1, ...m2, ...pair, ...r1, ...r2); // 12 张
+
+  // 挑 1 张不会意外变成听牌的孤张补齐 13 张，确保精准一向听
+  let fillerIdx = pool.findIndex((candidate) => {
+    const test = [...hand, candidate];
+    return calculateShanten(test) === 1;
+  });
+  if (fillerIdx === -1) fillerIdx = 0;
+
+  if (pool.length === 0) {
+    pool.splice(0, pool.length, ...backup);
+    return null;
+  }
+
+  hand.push(pool.splice(fillerIdx, 1)[0]);
+  return hand;
+}
+
+/** 从剩余牌池构建 14 张「天和」配牌（片冈优希东场庄家极低概率彩蛋） */
+export function buildTenhouHandFromPool(
+  pool: TileInstance[],
+): { hand13: TileInstance[]; drawn: TileInstance } | null {
+  const backup = [...pool];
+  const all14: TileInstance[] = [];
+
+  for (let i = 0; i < 4; i++) {
+    const m = pullRandomMeldFromPool(pool);
+    if (!m) {
+      pool.splice(0, pool.length, ...backup);
+      return null;
+    }
+    all14.push(...m);
+  }
+
+  const pair = pullRandomPairFromPool(pool, false);
+  if (!pair) {
+    pool.splice(0, pool.length, ...backup);
+    return null;
+  }
+  all14.push(...pair);
+
+  if (!isCompleteHand(tilesToCounts(all14), 0)) {
+    pool.splice(0, pool.length, ...backup);
+    return null;
+  }
+
+  const drawn = all14.pop()!;
+  return { hand13: all14, drawn };
+}
+
+/** 宫永咲【对子成面】：从 liveWall 找出手中某对子的第 3 张并交换到牌山顶 */
+export function trySakiPairToTripletSwap(
+  hand: TileInstance[],
+  liveWall: TileInstance[],
+  reserveBottomTile: boolean,
+): boolean {
+  if (liveWall.length <= (reserveBottomTile ? 1 : 0)) return false;
+  const counts = tilesToCounts(hand);
+  const pairKinds: number[] = [];
+  for (let k = 0; k < 34; k++) {
+    if (counts[k] === 2) pairKinds.push(k);
+  }
+  if (pairKinds.length === 0) return false;
+
+  const maxIdx = reserveBottomTile ? liveWall.length - 1 : liveWall.length;
+  for (const pk of pairKinds) {
+    const idx = liveWall.slice(0, maxIdx).findIndex((t) => t.kind === pk);
+    if (idx !== -1) {
+      [liveWall[0], liveWall[idx]] = [liveWall[idx], liveWall[0]];
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 宫永咲【碰后补杠】：若存在已碰副露且牌山有第 4 张（且手中未持有），将该第 4 张换到牌山顶供加杠 */
+export function trySakiKakanTileSwap(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+  waits: number[],
+  reserveBottomTile: boolean,
+): boolean {
+  if (liveWall.length <= (reserveBottomTile ? 1 : 0)) return false;
+  // 若牌山顶本身已经是直接自摸和牌张，不覆盖天然自摸
+  if (waits.length > 0 && waits.includes(liveWall[0].kind)) return false;
+
+  const ponKinds = melds
+    .filter((m) => m.type === 'pon')
+    .map((m) => m.tiles[0].kind)
+    .filter((k) => !hand.some((t) => t.kind === k));
+
+  if (ponKinds.length === 0) return false;
+
+  const maxIdx = reserveBottomTile ? liveWall.length - 1 : liveWall.length;
+  for (const pk of ponKinds) {
+    const idx = liveWall.slice(0, maxIdx).findIndex((t) => t.kind === pk);
+    if (idx !== -1) {
+      [liveWall[0], liveWall[idx]] = [liveWall[idx], liveWall[0]];
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 宫永咲【岭上开花】：未听牌开杠补有效张；听牌开杠必定岭上开花 */
+export function applySakiRinshanHook(params: {
+  hand: TileInstance[];
+  melds: OpenMeld[];
+  deadWall: TileInstance[];
+  liveWall: TileInstance[];
+  totalKans: number;
+}): { mode: 'win' | 'effective' | 'none' } {
+  const { hand, melds, deadWall, liveWall, totalKans } = params;
+  const targetSlot = deadWall[totalKans];
+  if (!targetSlot) return { mode: 'none' };
+
+  const waits = getTenpaiWaits(hand, melds);
+
+  // 1. 听牌阶段开杠 -> 必定岭上开花
+  if (waits.length > 0) {
+    if (waits.includes(targetSlot.kind)) {
+      return { mode: 'win' };
+    }
+    // 优先从活牌山中交换（非海底优先）
+    const liveIdx = liveWall.findIndex((t) => waits.includes(t.kind));
+    if (liveIdx !== -1) {
+      [deadWall[totalKans], liveWall[liveIdx]] = [liveWall[liveIdx], deadWall[totalKans]];
+      return { mode: 'win' };
+    }
+    // 再检查剩余未用的岭上牌位
+    for (let i = totalKans + 1; i < 4; i++) {
+      if (deadWall[i] && waits.includes(deadWall[i].kind)) {
+        [deadWall[totalKans], deadWall[i]] = [deadWall[i], deadWall[totalKans]];
+        return { mode: 'win' };
+      }
+    }
+    return { mode: 'none' };
+  }
+
+  // 2. 未听牌阶段开杠 -> 必定摸到有效进张（降低向听或成刻）
+  const baseShanten = calculateShanten(hand, melds);
+  const currentShanten = calculateShanten([...hand, targetSlot], melds);
+  if (currentShanten < baseShanten) {
+    return { mode: 'effective' };
+  }
+
+  const pairCounts = tilesToCounts(hand);
+  let bestIdx = -1;
+  for (let i = 0; i < liveWall.length; i++) {
+    const cand = liveWall[i];
+    const nextShanten = calculateShanten([...hand, cand], melds);
+    if (nextShanten < baseShanten) {
+      bestIdx = i;
+      break;
+    }
+    if (bestIdx === -1 && pairCounts[cand.kind] === 2) {
+      bestIdx = i;
+    }
+  }
+
+  if (bestIdx !== -1) {
+    [deadWall[totalKans], liveWall[bestIdx]] = [liveWall[bestIdx], deadWall[totalKans]];
+    return { mode: 'effective' };
+  }
+  return { mode: 'none' };
+}
+
+/** 原村和【牌效导航】：计算手牌中所有弃牌的向听数与有效进张枚数，标出最优解 */
+export function analyzeNodokaDiscards(
+  hand: TileInstance[],
+  drawnTile: TileInstance | null,
+  melds: OpenMeld[],
+  visibleCounts: number[],
+  forbiddenKinds: number[] = [],
+): NodokaDiscardAdvice {
+  const all = drawnTile ? [...hand, drawnTile] : [...hand];
+  const byTileId: NodokaDiscardAdvice['byTileId'] = {};
+
+  let bestShanten = 99;
+  let bestUkeire = -1;
+
+  const evals: { id: string; shanten: number; ukeire: number; allowed: boolean }[] = [];
+  for (const tile of all) {
+    const allowed = !forbiddenKinds.includes(tile.kind);
+    const rem = all.filter((t) => t.id !== tile.id);
+    const { shanten, ukeire } = countUkeire(rem, melds, visibleCounts);
+    evals.push({ id: tile.id, shanten, ukeire, allowed });
+    if (allowed) {
+      if (shanten < bestShanten || (shanten === bestShanten && ukeire > bestUkeire)) {
+        bestShanten = shanten;
+        bestUkeire = ukeire;
+      }
+    }
+  }
+
+  const bestDiscardIds: string[] = [];
+  for (const e of evals) {
+    const isBest = e.allowed && e.shanten === bestShanten && e.ukeire === bestUkeire;
+    if (isBest) bestDiscardIds.push(e.id);
+    byTileId[e.id] = { shanten: e.shanten, ukeire: e.ukeire, isBest };
+  }
+
+  return { bestDiscardIds, bestShanten, bestUkeire, byTileId };
+}
+
+/** 天江衣【手牌感应】：从对手手牌气场感知大牌/小牌倾向 */
+export function evaluateHandAura(params: {
+  hand: TileInstance[];
+  melds: OpenMeld[];
+  isRiichi: boolean;
+  doraKinds: number[];
+}): HandAuraInfo {
+  const { hand, melds, isRiichi, doraKinds } = params;
+  const shanten = calculateShanten(hand, melds);
+  const all = [...hand, ...melds.flatMap((m) => m.tiles)];
+
+  let estHan = isRiichi ? 1 : 0;
+  for (const t of all) {
+    for (const dk of doraKinds) {
+      if (t.kind === dk) estHan++;
+    }
+    if (t.isRed) estHan++;
+  }
+
+  // 检查是否明显在做染手（混一色/清一色）
+  const suitCounts = [0, 0, 0];
+  let honors = 0;
+  for (const t of all) {
+    if (t.kind >= 27) honors++;
+    else suitCounts[Math.floor(t.kind / 9)]++;
+  }
+  const maxSuit = Math.max(...suitCounts);
+  if (maxSuit + honors >= Math.max(10, all.length - 2)) {
+    estHan += honors === 0 ? 5 : 2;
+  }
+
+  // 役牌刻子
+  const counts = tilesToCounts(all);
+  for (let k = 31; k <= 33; k++) {
+    if (counts[k] >= 3) estHan += 1;
+  }
+
+  // 距离听牌还远且无大牌苗头
+  if (shanten >= 3 && estHan < 3 && !isRiichi) {
+    return { level: 'none', label: '气场平静', estimatedHan: estHan };
+  }
+  if (estHan >= 6) {
+    return { level: 'danger', label: '高危大牌', estimatedHan: estHan };
+  }
+  if (estHan >= 4 || (isRiichi && estHan >= 3)) {
+    return { level: 'mangan', label: '满贯气场', estimatedHan: estHan };
+  }
+  return { level: 'small', label: '小牌倾向', estimatedHan: Math.max(1, estHan) };
+}
+
+/** 竹井久【恶听】判定：嵌张 / 单骑 / 或全部听牌张未见总数 <= 2 枚 */
+export function checkHisaBadWait(params: {
+  hand: TileInstance[];
+  melds: OpenMeld[];
+  visibleCounts: number[];
+}): { isBadWait: boolean; reason: string; waits: number[] } {
+  const { hand, melds, visibleCounts } = params;
+  const waits = getTenpaiWaits(hand, melds);
+  if (waits.length === 0) return { isBadWait: false, reason: '', waits: [] };
+
+  const handCounts = tilesToCounts(hand);
+
+  // 1. 所听牌合计未见枚数 <= 2
+  let totalRemain = 0;
+  for (const w of waits) {
+    const used = visibleCounts[w] + handCounts[w];
+    totalRemain += Math.max(0, 4 - used);
+  }
+  if (totalRemain <= 2) {
+    return { isBadWait: true, reason: `绝张恶听（余 ${totalRemain} 枚）`, waits };
+  }
+
+  // 2. 单张听牌时检测是否为单骑或嵌张
+  if (waits.length === 1) {
+    const w = waits[0];
+    // 单骑：加上 w 后，减去 2 张 w 剩余牌能完全拆成面子（即 w 做雀头）
+    const testCounts = [...handCounts];
+    testCounts[w]++;
+    if (testCounts[w] >= 2) {
+      testCounts[w] -= 2;
+      // 如果剩 0 牌（4副露裸单骑）或剩余全为面子
+      const remainingSum = testCounts.reduce((a, b) => a + b, 0);
+      if (remainingSum === 0 || isPureMelds(testCounts)) {
+        return { isBadWait: true, reason: '单骑恶听', waits };
+      }
+    }
+
+    // 嵌张：数牌 2..8 且手牌含有 w-1 与 w+1
+    if (w < 27) {
+      const n = w % 9;
+      if (n >= 1 && n <= 7 && handCounts[w - 1] >= 1 && handCounts[w + 1] >= 1) {
+        return { isBadWait: true, reason: '嵌张恶听', waits };
+      }
+    }
+  }
+
+  return { isBadWait: false, reason: '', waits };
+}
+
+function isPureMelds(counts: number[]): boolean {
+  for (let k = 27; k < 34; k++) {
+    if (counts[k] !== 0 && counts[k] !== 3) return false;
+  }
+  for (let s = 0; s < 3; s++) {
+    const slice = counts.slice(s * 9, s * 9 + 9);
+    const sum = slice.reduce((a, b) => a + b, 0);
+    if (sum % 3 !== 0) return false;
+    if (!canSplitMelds(slice, 0)) return false;
+  }
+  return true;
+}
+
+function canSplitMelds(arr: number[], idx: number): boolean {
+  while (idx < 9 && arr[idx] === 0) idx++;
+  if (idx === 9) return true;
+  if (arr[idx] >= 3) {
+    arr[idx] -= 3;
+    if (canSplitMelds(arr, idx)) {
+      arr[idx] += 3;
+      return true;
+    }
+    arr[idx] += 3;
+  }
+  if (idx <= 6 && arr[idx + 1] > 0 && arr[idx + 2] > 0) {
+    arr[idx]--;
+    arr[idx + 1]--;
+    arr[idx + 2]--;
+    if (canSplitMelds(arr, idx)) {
+      arr[idx]++;
+      arr[idx + 1]++;
+      arr[idx + 2]++;
+      return true;
+    }
+    arr[idx]++;
+    arr[idx + 1]++;
+    arr[idx + 2]++;
+  }
+  return false;
+}
+
+/** 龙门渕透华【欢迎光临】判定：立直时（不含一发/自摸/里宝牌）确定最小番数 >= 4 番 */
+export function isToukaWelcomeEligible(params: {
+  hand13: TileInstance[];
+  melds: OpenMeld[];
+  seatWind: SeatWind;
+  roundWind: 'east' | 'south';
+  doraKinds: number[];
+  openTanyao: boolean;
+  isDealer: boolean;
+}): boolean {
+  const { hand13, melds, seatWind, roundWind, doraKinds, openTanyao, isDealer } = params;
+  const waits = getTenpaiWaits(hand13, melds);
+  if (waits.length === 0) return false;
+
+  let minGuaranteedHan = Infinity;
+  for (const w of waits) {
+    const dummyWin: TileInstance = { id: 'dummy', code: '1m', kind: w, isRed: false };
+    const res = evaluateHandWin({
+      concealedTiles: [...hand13, dummyWin],
+      melds,
+      winTile: dummyWin,
+      isTsumo: false,
+      isRiichi: true,
+      isIppatsu: false,
+      isLastTile: false,
+      isRinshan: false,
+      isChankan: false,
+      openTanyao,
+      isDealer,
+      seatWind,
+      roundWind,
+      doraKinds,
+    });
+    if (res.valid) {
+      minGuaranteedHan = Math.min(minGuaranteedHan, res.totalHan);
+    }
+  }
+  return minGuaranteedHan !== Infinity && minGuaranteedHan >= 4;
+}
+
+/** 从 liveWall 中将一张有效进张换到牌山顶（供逆境进张 / 原村和微幅牌效 / 海底领域辅助） */
+export function swapEffectiveTileToFront(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+  reserveBottomTile: boolean,
+): boolean {
+  const maxIdx = reserveBottomTile ? liveWall.length - 1 : liveWall.length;
+  if (maxIdx <= 0) return false;
+  const baseShanten = calculateShanten(hand, melds);
+
+  // 如果牌山顶本身已经是有效张则无需交换
+  if (calculateShanten([...hand, liveWall[0]], melds) < baseShanten) {
+    return true;
+  }
+
+  for (let i = 1; i < maxIdx; i++) {
+    if (calculateShanten([...hand, liveWall[i]], melds) < baseShanten) {
+      [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 从 liveWall 中将一张听牌和牌张换到牌山顶（供竹井久恶听 / 透华一发 / 天江衣海底） */
+export function swapWinningTileToFront(
+  waits: number[],
+  liveWall: TileInstance[],
+  preferNonBottom: boolean,
+): boolean {
+  if (waits.length === 0 || liveWall.length === 0) return false;
+  if (waits.includes(liveWall[0].kind)) return true;
+
+  // 若海底锁了牌，优先拿非海底同名牌；若只剩海底那 1 张也允许先触发者取走
+  const limit = preferNonBottom && liveWall.length > 1 ? liveWall.length - 1 : liveWall.length;
+  let idx = liveWall.slice(0, limit).findIndex((t) => waits.includes(t.kind));
+  if (idx === -1 && preferNonBottom) {
+    idx = liveWall.findIndex((t) => waits.includes(t.kind));
+  }
+  if (idx !== -1) {
+    [liveWall[0], liveWall[idx]] = [liveWall[idx], liveWall[0]];
+    return true;
+  }
+  return false;
+}
+
+/** 天江衣【海底领域】压制：让对手摸牌尽量避开和牌张与有效进张 */
+export function suppressOpponentDraw(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+): boolean {
+  if (liveWall.length <= 2) return false;
+  const baseShanten = calculateShanten(hand, melds);
+  const waits = getTenpaiWaits(hand, melds);
+
+  const top = liveWall[0];
+  const topIsGood =
+    waits.includes(top.kind) || calculateShanten([...hand, top], melds) < baseShanten;
+  if (!topIsGood) return false;
+
+  // 从牌山深处找一张不改善向听也不和牌的牌替换到顶部（避开海底最后1张）
+  for (let i = liveWall.length - 2; i >= 1; i--) {
+    const cand = liveWall[i];
+    if (!waits.includes(cand.kind) && calculateShanten([...hand, cand], melds) >= baseShanten) {
+      [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+      return true;
+    }
+  }
+  return false;
+}
