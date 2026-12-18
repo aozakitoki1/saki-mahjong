@@ -2,6 +2,7 @@ export type MatchLength = 'one_hand' | 'east' | 'hanchan';
 export type ThinkingTime = 'unlimited' | '5_20' | '3_5';
 export type AiDifficulty = 'easy' | 'normal' | 'hard';
 export type SeatWind = 'east' | 'south' | 'west' | 'north';
+export type MeldType = 'chi' | 'pon' | 'daiminkan' | 'ankan' | 'kakan';
 
 export type CharacterId =
   | 'saki'

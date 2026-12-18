@@ -6,8 +6,8 @@ export interface MahjongTileProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   /** standing: 自家立起的手牌（露出顶部三层厚边）; flat: 平放在牌河/宝牌区的牌 */
   pose?: 'standing' | 'flat';
-  /** 用于上家/下家牌河横放 */
-  rotate?: 'none' | 'cw' | 'ccw';
+  /** 用于上家/下家牌河横放及对家倒放 */
+  rotate?: 'none' | 'cw' | 'ccw' | 'upside';
   interactive?: boolean;
   highlighted?: boolean;
   onClick?: () => void;

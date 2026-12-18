@@ -8,17 +8,22 @@ import {
   declareRon,
   declareTsumo,
   evaluateTsumoFor,
+  executeChi,
+  executeDaiminkan,
+  executePon,
+  executeSelfKan,
   getActiveDoraIndicators,
   getRiichiDiscardableIds,
+  getSelfKanOptions,
   isPlayerFuriten,
   performDiscard,
-  skipRon,
-  stepAiTurn,
+  resolveAiCallsOnOffer,
+  skipCallOffer,
   type DiscardEntry,
   type MatchState,
   type PlayerRoundState,
 } from '../../engine/gameLoop';
-import { getTenpaiWaits } from '../../engine/handEval';
+import { getTenpaiWaits, type OpenMeld } from '../../engine/handEval';
 import { MATCH_LENGTH_LABELS } from '../../engine/rules';
 import { kindToLabel } from '../../engine/tiles';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../../engine/types';
@@ -43,6 +48,71 @@ function chunkIntoRows<T>(list: T[], size = 6): T[][] {
   return rows;
 }
 
+type SeatPos = 'bottom' | 'top' | 'left' | 'right';
+
+function MeldGroupView({
+  meld,
+  size = 'xs',
+  seatPos = 'bottom',
+  highlightedKind = null,
+  onHoverKind,
+}: {
+  meld: OpenMeld;
+  size?: 'xs' | 'sm';
+  seatPos?: SeatPos;
+  highlightedKind?: number | null;
+  onHoverKind?: (kind: number | null) => void;
+}) {
+  const isVertical = seatPos === 'left' || seatPos === 'right';
+  const normalRotate: 'none' | 'cw' | 'ccw' | 'upside' =
+    seatPos === 'top'
+      ? 'upside'
+      : seatPos === 'left'
+        ? 'cw'
+        : seatPos === 'right'
+          ? 'ccw'
+          : 'none';
+  const calledRotate: 'none' | 'cw' | 'ccw' | 'upside' =
+    seatPos === 'top'
+      ? 'ccw'
+      : seatPos === 'left' || seatPos === 'right'
+        ? 'none'
+        : 'cw';
+
+  return (
+    <div
+      className={`th-meld-group type-${meld.type} pos-${seatPos} ${
+        isVertical ? 'is-vertical' : ''
+      }`}
+      title={meld.type}
+    >
+      {meld.tiles.map((t, idx) => {
+        const isHiddenAnkan = meld.type === 'ankan' && (idx === 0 || idx === 3);
+        const isCalledSide = meld.isOpen && t.id === meld.calledTileId;
+        const isSame = !isHiddenAnkan && highlightedKind !== null && t.kind === highlightedKind;
+
+        return (
+          <div
+            key={t.id}
+            className={`th-meld-tile ${isCalledSide ? 'is-called' : ''} ${
+              isSame ? 'is-same-highlight' : ''
+            }`}
+            onMouseEnter={!isHiddenAnkan && onHoverKind ? () => onHoverKind(t.kind) : undefined}
+            onMouseLeave={!isHiddenAnkan && onHoverKind ? () => onHoverKind(null) : undefined}
+          >
+            <MahjongTile
+              code={isHiddenAnkan ? 'back' : t.code}
+              size={size}
+              pose="flat"
+              rotate={isCalledSide ? calledRotate : normalRotate}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function MatchPreviewTable({
   rules,
   seats,
@@ -55,24 +125,53 @@ export function MatchPreviewTable({
   const [match, setMatch] = useState<MatchState>(() => createNewMatch(seats, rules));
   const [menuOpen, setMenuOpen] = useState(false);
   const [riichiSelecting, setRiichiSelecting] = useState(false);
-  /** AI 正在抽出要打的那张牌，用于真实可见的手切/摸切动画 */
+  const [chiPicking, setChiPicking] = useState(false);
+  /** 鼠标悬停选牌时高亮全场同种牌（牌河 + 副露 + 表宝牌）并统计已见枚数 */
+  const [hoveredKind, setHoveredKind] = useState<number | null>(null);
+
   const [aiPulling, setAiPulling] = useState<{
     seatIndex: number;
     handIndex: number;
     tsumogiri: boolean;
   } | null>(null);
 
-  // 天凤风快捷开关
+  /** 短暂显示在对应立绘上的吃/碰/杠/立直喊话 */
+  const [activeBanner, setActiveBanner] = useState<{
+    seatIndex: number;
+    text: string;
+    seq: number;
+  } | null>(null);
+
+  // 天凤风 4 个快捷开关
   const [autoSort, setAutoSort] = useState(true);
   const [autoWin, setAutoWin] = useState(false);
+  const [noCall, setNoCall] = useState(false);
   const [autoTsumogiri, setAutoTsumogiri] = useState(false);
 
-  // 当重抽对手或切换规则重新入座时重置对局
   useEffect(() => {
     setMatch(createNewMatch(seats, rules));
     setRiichiSelecting(false);
+    setChiPicking(false);
     setAiPulling(null);
   }, [seats, rules]);
+
+  // 喊话角标持续 1.2 秒后自动消失
+  useEffect(() => {
+    const ann = match.lastAnnouncement;
+    if (!ann) return;
+    setActiveBanner(ann);
+    const timer = window.setTimeout(() => {
+      setActiveBanner((curr) => (curr?.seq === ann.seq ? null : curr));
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [match.lastAnnouncement]);
+
+  // 退出鸣牌阶段时自动收起吃牌组合面板
+  useEffect(() => {
+    if (match.phase !== 'awaiting_call') {
+      setChiPicking(false);
+    }
+  }, [match.phase]);
 
   const humanIndex = useMemo(
     () => Math.max(0, match.players.findIndex((p) => p.isHuman)),
@@ -87,75 +186,120 @@ export function MatchPreviewTable({
   const isHumanTurn =
     match.phase === 'awaiting_discard' && match.currentTurn === humanIndex;
   const humanCanTsumo = isHumanTurn && Boolean(evaluateTsumoFor(match, humanIndex));
-  const humanCanRon =
-    match.phase === 'awaiting_ron' && match.pendingRonSeats.includes(humanIndex);
+  const selfKanOptions = useMemo(
+    () => (isHumanTurn ? getSelfKanOptions(match, humanIndex) : []),
+    [match, humanIndex, isHumanTurn],
+  );
   const riichiDiscardableIds = useMemo(
     () => (isHumanTurn ? getRiichiDiscardableIds(match, humanIndex) : []),
     [match, humanIndex, isHumanTurn],
   );
   const humanCanRiichi = isHumanTurn && riichiDiscardableIds.length > 0;
 
+  const humanCallOption = useMemo(() => {
+    if (match.phase !== 'awaiting_call' || !match.pendingCallOffer) return null;
+    return (
+      match.pendingCallOffer.options.find((o) => o.seatIndex === humanIndex) ?? null
+    );
+  }, [match.phase, match.pendingCallOffer, humanIndex]);
+
+  // 如果 AI 可以荣和而玩家不能荣和，荣和优先级高于吃碰杠，不询问玩家吃碰杠
+  const aiHasHigherPriorityRon = useMemo(() => {
+    if (match.phase !== 'awaiting_call' || !match.pendingCallOffer) return false;
+    const humanRon = Boolean(humanCallOption?.canRon);
+    if (humanRon) return false;
+    return match.pendingCallOffer.options.some(
+      (o) => o.seatIndex !== humanIndex && o.canRon,
+    );
+  }, [match.phase, match.pendingCallOffer, humanCallOption, humanIndex]);
+
+  const humanHasVisibleCall = useMemo(() => {
+    if (!humanCallOption || aiHasHigherPriorityRon) return false;
+    if (humanCallOption.canRon) return true;
+    if (noCall) return false;
+    return (
+      humanCallOption.canPon ||
+      humanCallOption.canDaiminkan ||
+      humanCallOption.chiOptions.length > 0
+    );
+  }, [humanCallOption, aiHasHigherPriorityRon, noCall]);
+
   const humanTenpaiWaits = useMemo(
-    () => (bottomPlayer.hand.length === 13 ? getTenpaiWaits(bottomPlayer.hand) : []),
-    [bottomPlayer.hand],
+    () =>
+      bottomPlayer.hand.length === 13 - bottomPlayer.melds.length * 3
+        ? getTenpaiWaits(bottomPlayer.hand, bottomPlayer.melds)
+        : [],
+    [bottomPlayer.hand, bottomPlayer.melds],
   );
   const humanFuriten = useMemo(
     () => humanTenpaiWaits.length > 0 && isPlayerFuriten(bottomPlayer),
     [humanTenpaiWaits, bottomPlayer],
   );
 
-  // AI 自动步进 + 玩家自动和牌/立直自动摸切/「切」开关
+  // 核心驱动：鸣牌询问处理 + 玩家快捷自动 + AI 两段式抽牌动画
   useEffect(() => {
     if (match.phase === 'round_over' || match.phase === 'match_over') return;
 
-    // 1. 荣和询问阶段
-    if (match.phase === 'awaiting_ron') {
-      if (humanCanRon) {
-        if (autoWin) {
-          const timer = window.setTimeout(() => {
+    // 1. 鸣牌 / 荣和询问阶段
+    if (match.phase === 'awaiting_call') {
+      if (humanCallOption && !aiHasHigherPriorityRon) {
+        if (humanCallOption.canRon && autoWin) {
+          const t = window.setTimeout(() => {
             setMatch((prev) => declareRon(prev, humanIndex));
           }, 260);
-          return () => window.clearTimeout(timer);
+          return () => window.clearTimeout(t);
         }
+        // 若开启「鸣（不鸣牌）」且不能荣和，则自动跳过给 AI/下一巡
+        if (!humanCallOption.canRon && noCall) {
+          const t = window.setTimeout(() => {
+            setMatch((prev) => skipCallOffer(prev, humanIndex));
+          }, 120);
+          return () => window.clearTimeout(t);
+        }
+        // 等待玩家手动点击吃/碰/杠/荣和/跳过
         return;
       }
-      // 仅 AI 可荣和
-      const timer = window.setTimeout(() => {
-        setMatch((prev) => stepAiTurn(prev));
-      }, 650);
-      return () => window.clearTimeout(timer);
+
+      // 无需等待玩家：直接让 AI 决策是否荣和/鸣牌
+      const t = window.setTimeout(() => {
+        setMatch((prev) => resolveAiCallsOnOffer(prev));
+      }, 460);
+      return () => window.clearTimeout(t);
     }
 
-    // 2. 自家回合自动快捷操作
+    // 2. 自家回合快捷操作
     if (match.phase === 'awaiting_discard' && match.currentTurn === humanIndex) {
       if (humanCanTsumo && autoWin) {
-        const timer = window.setTimeout(() => {
+        const t = window.setTimeout(() => {
           setMatch((prev) => declareTsumo(prev, humanIndex));
         }, 280);
-        return () => window.clearTimeout(timer);
+        return () => window.clearTimeout(t);
       }
 
-      // 已立直且不能自摸，或开启自动摸切且不能自摸：短暂展示摸到的牌后自动摸切
       if (
         bottomPlayer.drawnTile &&
         !humanCanTsumo &&
         (bottomPlayer.isRiichi || autoTsumogiri)
       ) {
         const drawnId = bottomPlayer.drawnTile.id;
-        const timer = window.setTimeout(() => {
+        const t = window.setTimeout(() => {
           setMatch((prev) => performDiscard(prev, humanIndex, drawnId, { autoSort }));
         }, 420);
-        return () => window.clearTimeout(timer);
+        return () => window.clearTimeout(t);
       }
       return;
     }
 
-    // 3. AI 回合两段式出牌：思考 750ms -> 明显抽出要切的那张牌（手切抽中段，摸切推末尾）持续 520ms -> 落入牌河
+    // 3. AI 回合两段式出牌：思考 750ms -> 明显抽出要切的那张牌持续 520ms -> 落入牌河
     let commitTimer: number | undefined;
     const thinkTimer = window.setTimeout(() => {
       const decision = decideAiAction(match);
       if (decision.type === 'tsumo') {
         setMatch((prev) => declareTsumo(prev, decision.seatIndex));
+        return;
+      }
+      if (decision.type === 'self_kan') {
+        setMatch((prev) => executeSelfKan(prev, decision.seatIndex, decision.optionId));
         return;
       }
       if (decision.type === 'discard') {
@@ -183,19 +327,20 @@ export function MatchPreviewTable({
   }, [
     match,
     humanIndex,
-    humanCanRon,
+    humanCallOption,
+    aiHasHigherPriorityRon,
     humanCanTsumo,
     autoWin,
+    noCall,
     autoTsumogiri,
     autoSort,
     bottomPlayer.isRiichi,
     bottomPlayer.drawnTile,
   ]);
 
-  const handleTileClick = (tileId: string) => {
+  const handleTileClick = (tileId: string, tileKind: number) => {
     if (!isHumanTurn) return;
 
-    // 立直宣言选牌模式
     if (riichiSelecting) {
       if (!riichiDiscardableIds.includes(tileId)) return;
       setRiichiSelecting(false);
@@ -208,8 +353,11 @@ export function MatchPreviewTable({
       return;
     }
 
-    // 已立直只能切刚摸到的牌
     if (bottomPlayer.isRiichi && bottomPlayer.drawnTile?.id !== tileId) {
+      return;
+    }
+
+    if (bottomPlayer.forbiddenDiscardKinds.includes(tileKind)) {
       return;
     }
 
@@ -218,6 +366,8 @@ export function MatchPreviewTable({
 
   const handleRestartMatch = () => {
     setRiichiSelecting(false);
+    setChiPicking(false);
+    setAiPulling(null);
     setMatch(createNewMatch(seats, rules));
   };
 
@@ -225,9 +375,57 @@ export function MatchPreviewTable({
   const roundWindLabel = match.roundWind === 'east' ? '東' : '南';
   const roundTitle = `${roundWindLabel}${match.roundNumber}局`;
 
+  /** 统计当前悬停牌种在牌河、场上副露、表宝牌以及自家手牌中的可见枚数 */
+  const hoveredStats = useMemo(() => {
+    if (hoveredKind === null) return null;
+    let riverCount = 0;
+    let meldCount = 0;
+    let doraIndCount = 0;
+    let handCount = 0;
+
+    for (const p of match.players) {
+      for (const d of p.discards) {
+        if (d.tile.kind === hoveredKind) riverCount++;
+      }
+      for (const m of p.melds) {
+        m.tiles.forEach((t, idx) => {
+          // 他家暗杠不计入公开副露可见（自家暗杠自己知道，计入副露）
+          const isHiddenOtherAnkan = !p.isHuman && m.type === 'ankan' && (idx === 0 || idx === 3);
+          if (!isHiddenOtherAnkan && t.kind === hoveredKind) {
+            meldCount++;
+          }
+        });
+      }
+    }
+
+    for (const ind of activeDoras) {
+      if (ind.kind === hoveredKind) doraIndCount++;
+    }
+
+    for (const t of bottomPlayer.hand) {
+      if (t.kind === hoveredKind) handCount++;
+    }
+    if (bottomPlayer.drawnTile?.kind === hoveredKind) handCount++;
+
+    const boardVisible = riverCount + meldCount + doraIndCount;
+    const unseenRemain = Math.max(0, 4 - boardVisible - handCount);
+
+    return {
+      label: kindToLabel(hoveredKind),
+      riverCount,
+      meldCount,
+      doraIndCount,
+      boardVisible,
+      unseenRemain,
+    };
+  }, [hoveredKind, match.players, activeDoras, bottomPlayer.hand, bottomPlayer.drawnTile]);
+
   const renderPortraitPane = (player: PlayerRoundState, seatTag: string) => {
     const isTurn =
       match.phase === 'awaiting_discard' && match.currentTurn === player.seatIndex;
+    const shout =
+      activeBanner && activeBanner.seatIndex === player.seatIndex ? activeBanner.text : null;
+
     return (
       <div
         className={`ba-table-portrait-slot ${player.isHuman ? 'is-self' : ''} ${
@@ -244,6 +442,7 @@ export function MatchPreviewTable({
           <small>{seatTag}</small>
         </div>
         {player.isRiichi && <div className="ba-slot-riichi-tag">立直</div>}
+        {shout && <div className="ba-call-shout-pill">{shout}</div>}
         <div className="ba-slot-nameplate">
           <div className="ba-slot-name-row">
             <strong>{player.character.name}</strong>
@@ -272,26 +471,35 @@ export function MatchPreviewTable({
           <div key={rowIdx} className="th-river-line">
             {row.map((entry) => {
               const isLatest = entry.tile.id === lastId;
-              // 左右家普通牌横放（cw/ccw），立直宣言牌转回竖放（与普通牌垂直）；上下家普通牌竖放，立直宣言牌横放（cw）
-              const tileRotate: 'none' | 'cw' | 'ccw' =
-                position === 'left'
+              const isSame = hoveredKind !== null && entry.tile.kind === hoveredKind;
+              // 对家倒放(180°)，上家横放(cw 90°)，下家横放(ccw -90°)，自家正放；立直宣言牌与普通牌垂直
+              const tileRotate: 'none' | 'cw' | 'ccw' | 'upside' =
+                position === 'top'
                   ? entry.isRiichiDeclare
-                    ? 'none'
-                    : 'cw'
-                  : position === 'right'
+                    ? 'ccw'
+                    : 'upside'
+                  : position === 'left'
                     ? entry.isRiichiDeclare
                       ? 'none'
-                      : 'ccw'
-                    : entry.isRiichiDeclare
-                      ? 'cw'
-                      : 'none';
+                      : 'cw'
+                    : position === 'right'
+                      ? entry.isRiichiDeclare
+                        ? 'none'
+                        : 'ccw'
+                      : entry.isRiichiDeclare
+                        ? 'cw'
+                        : 'none';
 
               return (
                 <div
                   key={entry.tile.id}
                   className={`th-discard-cell ${
                     entry.isRiichiDeclare ? 'is-riichi-tile' : ''
-                  } ${isLatest ? 'is-latest-discard' : ''}`}
+                  } ${isLatest ? 'is-latest-discard' : ''} ${
+                    isSame ? 'is-same-highlight' : ''
+                  }`}
+                  onMouseEnter={() => setHoveredKind(entry.tile.kind)}
+                  onMouseLeave={() => setHoveredKind(null)}
                 >
                   <MahjongTile code={entry.tile.code} size="sm" pose="flat" rotate={tileRotate} />
                 </div>
@@ -315,10 +523,10 @@ export function MatchPreviewTable({
         {renderPortraitPane(leftPlayer, '上家')}
       </aside>
 
-      {/* 中间：天凤经典蓝桌（实时可玩） */}
+      {/* 中间：天凤经典蓝桌（完整支持吃/碰/明暗加杠） */}
       <main className="ba-table-center-stage">
         <div className="th-table-board">
-          {/* 左上角：局数、本场与表宝牌指示牌 */}
+          {/* 左上角：局数、本场与 5 枚宝牌指示槽 */}
           <div className="th-hud-tl">
             <div className="th-hud-round">
               <strong>{roundTitle}</strong>
@@ -329,8 +537,16 @@ export function MatchPreviewTable({
             <div className="th-hud-dora">
               {Array.from({ length: 5 }).map((_, idx) => {
                 const ind = activeDoras[idx];
+                const isSame = ind && hoveredKind !== null && ind.kind === hoveredKind;
                 return ind ? (
-                  <MahjongTile key={ind.id} code={ind.code} size="xs" pose="flat" />
+                  <div
+                    key={ind.id}
+                    className={isSame ? 'is-same-highlight' : ''}
+                    onMouseEnter={() => setHoveredKind(ind.kind)}
+                    onMouseLeave={() => setHoveredKind(null)}
+                  >
+                    <MahjongTile code={ind.code} size="xs" pose="flat" />
+                  </div>
                 ) : (
                   <MahjongTile key={`back-${idx}`} code="back" size="xs" />
                 );
@@ -411,55 +627,87 @@ export function MatchPreviewTable({
             )}
           </div>
 
-          {/* 对家手牌（固定预留摸牌位，清晰演示手切抽中段 / 摸切推末尾） */}
-          <div className="th-opp-top" aria-label="对家手牌">
-            <div
-              className={`th-opp-top-drawn ${topPlayer.drawnTile ? '' : 'is-empty-slot'} ${
-                aiPulling?.seatIndex === topPlayer.seatIndex && aiPulling.tsumogiri
-                  ? 'is-pulling-top'
-                  : ''
-              }`}
-            >
-              <MahjongTile code="back" size="xs" />
-            </div>
-            {topPlayer.hand.map((t, idx) => (
+          {/* 对家手牌 + 对家副露区 */}
+          <div className="th-top-player-strip">
+            <div className="th-opp-top" aria-label="对家手牌">
               <div
-                key={t.id}
-                className={`th-opp-top-tile ${
-                  aiPulling?.seatIndex === topPlayer.seatIndex &&
-                  !aiPulling.tsumogiri &&
-                  aiPulling.handIndex === idx
+                className={`th-opp-top-drawn ${topPlayer.drawnTile ? '' : 'is-empty-slot'} ${
+                  aiPulling?.seatIndex === topPlayer.seatIndex && aiPulling.tsumogiri
                     ? 'is-pulling-top'
                     : ''
                 }`}
               >
                 <MahjongTile code="back" size="xs" />
               </div>
-            ))}
-          </div>
-
-          {/* 中部：上家竖立手牌 + 四家真实牌河 + 天凤中央信息盒 + 下家竖立手牌 */}
-          <div className="th-mid-row">
-            <div className="th-side-hand side-left" aria-label="上家手牌">
-              {leftPlayer.hand.map((t, idx) => (
-                <span
+              {topPlayer.hand.map((t, idx) => (
+                <div
                   key={t.id}
-                  className={`th-side-tile ${
-                    aiPulling?.seatIndex === leftPlayer.seatIndex &&
+                  className={`th-opp-top-tile ${
+                    aiPulling?.seatIndex === topPlayer.seatIndex &&
                     !aiPulling.tsumogiri &&
                     aiPulling.handIndex === idx
+                      ? 'is-pulling-top'
+                      : ''
+                  }`}
+                >
+                  <MahjongTile code="back" size="xs" />
+                </div>
+              ))}
+            </div>
+            {topPlayer.melds.length > 0 && (
+              <div className="th-melds-strip is-top">
+                {topPlayer.melds.map((m) => (
+                  <MeldGroupView
+                    key={m.id}
+                    meld={m}
+                    size="xs"
+                    seatPos="top"
+                    highlightedKind={hoveredKind}
+                    onHoverKind={setHoveredKind}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 中部：上家竖立手牌/副露 + 四家真实牌河 + 天凤中央信息盒 + 下家竖立手牌/副露 */}
+          <div className="th-mid-row">
+            <div className="th-side-column col-left">
+              <div className="th-side-hand side-left" aria-label="上家手牌">
+                {leftPlayer.hand.map((t, idx) => (
+                  <span
+                    key={t.id}
+                    className={`th-side-tile ${
+                      aiPulling?.seatIndex === leftPlayer.seatIndex &&
+                      !aiPulling.tsumogiri &&
+                      aiPulling.handIndex === idx
+                        ? 'is-pulling-left'
+                        : ''
+                    }`}
+                  />
+                ))}
+                <span
+                  className={`th-side-tile is-drawn ${leftPlayer.drawnTile ? '' : 'is-empty-slot'} ${
+                    aiPulling?.seatIndex === leftPlayer.seatIndex && aiPulling.tsumogiri
                       ? 'is-pulling-left'
                       : ''
                   }`}
                 />
-              ))}
-              <span
-                className={`th-side-tile is-drawn ${leftPlayer.drawnTile ? '' : 'is-empty-slot'} ${
-                  aiPulling?.seatIndex === leftPlayer.seatIndex && aiPulling.tsumogiri
-                    ? 'is-pulling-left'
-                    : ''
-                }`}
-              />
+              </div>
+              {leftPlayer.melds.length > 0 && (
+                <div className="th-side-melds">
+                  {leftPlayer.melds.map((m) => (
+                    <MeldGroupView
+                      key={m.id}
+                      meld={m}
+                      size="xs"
+                      seatPos="left"
+                      highlightedKind={hoveredKind}
+                      onHoverKind={setHoveredKind}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="th-center-grid">
@@ -483,7 +731,8 @@ export function MatchPreviewTable({
                 <div className="th-info-mid">
                   <div
                     className={`th-score-edge edge-side ${
-                      match.currentTurn === leftPlayer.seatIndex && match.phase === 'awaiting_discard'
+                      match.currentTurn === leftPlayer.seatIndex &&
+                      match.phase === 'awaiting_discard'
                         ? 'is-active'
                         : ''
                     }`}
@@ -534,36 +783,95 @@ export function MatchPreviewTable({
               {renderRiver(bottomPlayer.discards, bottomPlayer.seatIndex, 'bottom')}
             </div>
 
-            <div className="th-side-hand side-right" aria-label="下家手牌">
-              <span
-                className={`th-side-tile is-drawn ${rightPlayer.drawnTile ? '' : 'is-empty-slot'} ${
-                  aiPulling?.seatIndex === rightPlayer.seatIndex && aiPulling.tsumogiri
-                    ? 'is-pulling-right'
-                    : ''
-                }`}
-              />
-              {rightPlayer.hand.map((t, idx) => (
+            <div className="th-side-column col-right">
+              {rightPlayer.melds.length > 0 && (
+                <div className="th-side-melds">
+                  {rightPlayer.melds.map((m) => (
+                    <MeldGroupView
+                      key={m.id}
+                      meld={m}
+                      size="xs"
+                      seatPos="right"
+                      highlightedKind={hoveredKind}
+                      onHoverKind={setHoveredKind}
+                    />
+                  ))}
+                </div>
+              )}
+              <div className="th-side-hand side-right" aria-label="下家手牌">
                 <span
-                  key={t.id}
-                  className={`th-side-tile ${
-                    aiPulling?.seatIndex === rightPlayer.seatIndex &&
-                    !aiPulling.tsumogiri &&
-                    aiPulling.handIndex === idx
+                  className={`th-side-tile is-drawn ${rightPlayer.drawnTile ? '' : 'is-empty-slot'} ${
+                    aiPulling?.seatIndex === rightPlayer.seatIndex && aiPulling.tsumogiri
                       ? 'is-pulling-right'
                       : ''
                   }`}
                 />
-              ))}
+                {rightPlayer.hand.map((t, idx) => (
+                  <span
+                    key={t.id}
+                    className={`th-side-tile ${
+                      aiPulling?.seatIndex === rightPlayer.seatIndex &&
+                      !aiPulling.tsumogiri &&
+                      aiPulling.handIndex === idx
+                        ? 'is-pulling-right'
+                        : ''
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* 底部：听牌提示 / 动作按钮 / 天凤快捷开关 / 自家手牌 */}
+          {/* 底部：吃牌组合选择器 / 听牌与操作条 / 天凤 4 开关 / 自家手牌 + 自家副露 */}
           <div className="th-bottom-zone">
+            {/* 若存在多种吃牌方式，弹出清爽组合选择条 */}
+            {chiPicking && humanCallOption && humanCallOption.chiOptions.length > 1 && (
+              <div className="th-chi-picker-bar">
+                <span className="th-chi-picker-label">
+                  选择用于吃「{kindToLabel(match.pendingCallOffer!.tile.kind)}」的两张手牌：
+                </span>
+                {humanCallOption.chiOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className="th-chi-combo-btn"
+                    onClick={() => {
+                      setChiPicking(false);
+                      setMatch((prev) => executeChi(prev, humanIndex, opt.id));
+                    }}
+                  >
+                    <MahjongTile code={opt.consumeTiles[0].code} size="xs" pose="flat" />
+                    <MahjongTile code={opt.consumeTiles[1].code} size="xs" pose="flat" />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="th-call-btn is-skip"
+                  onClick={() => setChiPicking(false)}
+                >
+                  返回
+                </button>
+              </div>
+            )}
+
             <div className="th-action-strip">
-              {/* 左侧：听牌与回合提示 */}
+              {/* 左侧：选牌枚数统计 / 听牌与回合提示 */}
               <div className="th-status-hints">
+                {hoveredStats && (
+                  <span className="th-hint-pill is-inspect">
+                    <strong>{hoveredStats.label}</strong>
+                    <span>
+                      牌河 {hoveredStats.riverCount} · 副露 {hoveredStats.meldCount}
+                      {hoveredStats.doraIndCount > 0 ? ` · 宝牌指示 ${hoveredStats.doraIndCount}` : ''}
+                    </span>
+                    <em className="th-remain-tag">未见余 {hoveredStats.unseenRemain} 枚</em>
+                  </span>
+                )}
                 {riichiSelecting && (
                   <span className="th-hint-pill is-warn">请选择一张高亮牌打出以宣告立直</span>
+                )}
+                {!riichiSelecting && bottomPlayer.forbiddenDiscardKinds.length > 0 && isHumanTurn && (
+                  <span className="th-hint-pill is-warn">副露后请切出 1 张非食替牌</span>
                 )}
                 {!riichiSelecting && humanTenpaiWaits.length > 0 && (
                   <span className="th-hint-pill is-tenpai">
@@ -571,13 +879,31 @@ export function MatchPreviewTable({
                     {humanFuriten && <strong className="th-furiten-badge">振听</strong>}
                   </span>
                 )}
-                {!riichiSelecting && isHumanTurn && humanTenpaiWaits.length === 0 && (
-                  <span className="th-hint-pill">轮到你出牌 · 点击手牌切出</span>
-                )}
+                {!riichiSelecting &&
+                  !hoveredStats &&
+                  isHumanTurn &&
+                  humanTenpaiWaits.length === 0 &&
+                  bottomPlayer.forbiddenDiscardKinds.length === 0 && (
+                    <span className="th-hint-pill">轮到你出牌 · 悬停查枚数，点击切出</span>
+                  )}
               </div>
 
-              {/* 中右：仅在可操作时出现的 立直 / 自摸 / 荣和 / 跳过 按钮 */}
+              {/* 中右：仅在可操作时出现 吃 / 碰 / 杠 / 暗杠 / 加杠 / 立直 / 自摸 / 荣和 / 跳过 */}
               <div className="th-call-buttons">
+                {/* 自己回合：暗杠 / 加杠 / 立直 / 自摸 */}
+                {isHumanTurn &&
+                  !riichiSelecting &&
+                  selfKanOptions.map((kanOpt) => (
+                    <button
+                      key={kanOpt.id}
+                      type="button"
+                      className="th-call-btn is-kan"
+                      onClick={() => setMatch((prev) => executeSelfKan(prev, humanIndex, kanOpt.id))}
+                    >
+                      {kanOpt.label}
+                    </button>
+                  ))}
+
                 {humanCanRiichi && !riichiSelecting && (
                   <button
                     type="button"
@@ -605,19 +931,61 @@ export function MatchPreviewTable({
                     自摸
                   </button>
                 )}
-                {humanCanRon && (
+
+                {/* 他家舍牌或加杠响应：吃 / 碰 / 杠 / 荣和 / 跳过 */}
+                {humanHasVisibleCall && humanCallOption && (
                   <>
-                    <button
-                      type="button"
-                      className="th-call-btn is-win"
-                      onClick={() => setMatch((prev) => declareRon(prev, humanIndex))}
-                    >
-                      荣和
-                    </button>
+                    {!noCall && humanCallOption.chiOptions.length > 0 && (
+                      <button
+                        type="button"
+                        className="th-call-btn is-chi"
+                        onClick={() => {
+                          if (humanCallOption.chiOptions.length === 1) {
+                            setMatch((prev) =>
+                              executeChi(prev, humanIndex, humanCallOption.chiOptions[0].id),
+                            );
+                          } else {
+                            setChiPicking((v) => !v);
+                          }
+                        }}
+                      >
+                        吃
+                      </button>
+                    )}
+                    {!noCall && humanCallOption.canPon && (
+                      <button
+                        type="button"
+                        className="th-call-btn is-pon"
+                        onClick={() => setMatch((prev) => executePon(prev, humanIndex))}
+                      >
+                        碰
+                      </button>
+                    )}
+                    {!noCall && humanCallOption.canDaiminkan && (
+                      <button
+                        type="button"
+                        className="th-call-btn is-kan"
+                        onClick={() => setMatch((prev) => executeDaiminkan(prev, humanIndex))}
+                      >
+                        杠
+                      </button>
+                    )}
+                    {humanCallOption.canRon && (
+                      <button
+                        type="button"
+                        className="th-call-btn is-win"
+                        onClick={() => setMatch((prev) => declareRon(prev, humanIndex))}
+                      >
+                        {match.pendingCallOffer?.isChankan ? '抢杠荣和' : '荣和'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="th-call-btn is-skip"
-                      onClick={() => setMatch((prev) => skipRon(prev, humanIndex))}
+                      onClick={() => {
+                        setChiPicking(false);
+                        setMatch((prev) => skipCallOffer(prev, humanIndex));
+                      }}
                     >
                       跳过
                     </button>
@@ -625,7 +993,7 @@ export function MatchPreviewTable({
                 )}
               </div>
 
-              {/* 右侧：天凤风格快捷开关 */}
+              {/* 右侧：天凤完整 4 个快捷开关 */}
               <div className="th-quick-toggles" aria-label="天凤快捷开关">
                 <button
                   type="button"
@@ -645,6 +1013,14 @@ export function MatchPreviewTable({
                 </button>
                 <button
                   type="button"
+                  className={`th-toggle-chip ${noCall ? 'is-warn-on' : ''}`}
+                  title="不鸣牌（自动跳过吃/碰/杠，不跳过荣和）"
+                  onClick={() => setNoCall((v) => !v)}
+                >
+                  鸣
+                </button>
+                <button
+                  type="button"
                   className={`th-toggle-chip ${autoTsumogiri ? 'is-on' : ''}`}
                   title="自动摸切"
                   onClick={() => setAutoTsumogiri((v) => !v)}
@@ -654,68 +1030,97 @@ export function MatchPreviewTable({
               </div>
             </div>
 
-            {/* 自家 13 + 1 手牌（点击切牌） */}
-            <div className="ba-hand-tiles" aria-label="自家手牌">
-              {bottomPlayer.hand.map((tile) => {
-                const canClick =
-                  isHumanTurn &&
-                  !bottomPlayer.isRiichi &&
-                  (!riichiSelecting || riichiDiscardableIds.includes(tile.id));
-                const isRiichiTarget =
-                  riichiSelecting && riichiDiscardableIds.includes(tile.id);
-                return (
-                  <div
-                    key={tile.id}
-                    className={`th-hand-slot ${
-                      riichiSelecting && !isRiichiTarget ? 'is-dimmed' : ''
-                    }`}
-                  >
+            {/* 自家手牌 + 固定第 14 摸牌槽 + 右侧副露展示区 */}
+            <div className="th-self-hand-area">
+              <div className="ba-hand-tiles" aria-label="自家手牌">
+                {bottomPlayer.hand.map((tile) => {
+                  const isForbidden = bottomPlayer.forbiddenDiscardKinds.includes(tile.kind);
+                  const canClick =
+                    isHumanTurn &&
+                    !bottomPlayer.isRiichi &&
+                    !isForbidden &&
+                    (!riichiSelecting || riichiDiscardableIds.includes(tile.id));
+                  const isRiichiTarget =
+                    riichiSelecting && riichiDiscardableIds.includes(tile.id);
+                  return (
+                    <div
+                      key={tile.id}
+                      className={`th-hand-slot ${
+                        (riichiSelecting && !isRiichiTarget) || (isHumanTurn && isForbidden)
+                          ? 'is-dimmed'
+                          : ''
+                      }`}
+                      onMouseEnter={() => setHoveredKind(tile.kind)}
+                      onMouseLeave={() => setHoveredKind(null)}
+                    >
+                      <MahjongTile
+                        code={tile.code}
+                        size="lg"
+                        pose="standing"
+                        interactive={canClick}
+                        highlighted={isRiichiTarget}
+                        onClick={() => handleTileClick(tile.id, tile.kind)}
+                      />
+                    </div>
+                  );
+                })}
+
+                {/* 永久预留摸牌占位（仅在未鸣牌后等待切牌时占位），防止摸牌顶移 */}
+                <div
+                  className={`ba-drawn-spacer th-hand-slot th-drawn-fixed-slot ${
+                    bottomPlayer.drawnTile &&
+                    riichiSelecting &&
+                    !riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)
+                      ? 'is-dimmed'
+                      : ''
+                  }`}
+                  onMouseEnter={() =>
+                    bottomPlayer.drawnTile && setHoveredKind(bottomPlayer.drawnTile.kind)
+                  }
+                  onMouseLeave={() => setHoveredKind(null)}
+                >
+                  {bottomPlayer.drawnTile ? (
                     <MahjongTile
-                      code={tile.code}
+                      code={bottomPlayer.drawnTile.code}
                       size="lg"
                       pose="standing"
-                      interactive={canClick}
-                      highlighted={isRiichiTarget}
-                      onClick={() => handleTileClick(tile.id)}
+                      interactive={
+                        isHumanTurn &&
+                        (!riichiSelecting ||
+                          riichiDiscardableIds.includes(bottomPlayer.drawnTile.id))
+                      }
+                      highlighted={
+                        riichiSelecting &&
+                        riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)
+                      }
+                      onClick={() =>
+                        handleTileClick(bottomPlayer.drawnTile!.id, bottomPlayer.drawnTile!.kind)
+                      }
                     />
-                  </div>
-                );
-              })}
-
-              {/* 永久预留第 14 张摸牌占位，防止摸牌时顶移前 13 张导致误切 */}
-              <div
-                className={`ba-drawn-spacer th-hand-slot th-drawn-fixed-slot ${
-                  bottomPlayer.drawnTile &&
-                  riichiSelecting &&
-                  !riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)
-                    ? 'is-dimmed'
-                    : ''
-                }`}
-              >
-                {bottomPlayer.drawnTile ? (
-                  <MahjongTile
-                    code={bottomPlayer.drawnTile.code}
-                    size="lg"
-                    pose="standing"
-                    interactive={
-                      isHumanTurn &&
-                      (!riichiSelecting ||
-                        riichiDiscardableIds.includes(bottomPlayer.drawnTile.id))
-                    }
-                    highlighted={
-                      riichiSelecting &&
-                      riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)
-                    }
-                    onClick={() => handleTileClick(bottomPlayer.drawnTile!.id)}
-                  />
-                ) : (
-                  <div className="th-drawn-placeholder" aria-hidden="true" />
-                )}
+                  ) : (
+                    <div className="th-drawn-placeholder" aria-hidden="true" />
+                  )}
+                </div>
               </div>
+
+              {bottomPlayer.melds.length > 0 && (
+                <div className="th-self-melds" aria-label="自家副露">
+                  {bottomPlayer.melds.map((m) => (
+                    <MeldGroupView
+                      key={m.id}
+                      meld={m}
+                      size="sm"
+                      seatPos="bottom"
+                      highlightedKind={hoveredKind}
+                      onHoverKind={setHoveredKind}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* 局末结算浮层（参考你的第三张图样式） */}
+          {/* 局末结算浮层 */}
           {match.phase === 'round_over' && match.lastResult && (
             <div className="th-result-backdrop" role="dialog" aria-label="本局结算">
               <div className="th-result-card">
@@ -735,7 +1140,6 @@ export function MatchPreviewTable({
                   )}
                 </header>
 
-                {/* 宝牌与里宝牌 */}
                 <div className="th-result-doras">
                   <div className="th-dora-group">
                     <span>宝牌指示</span>
@@ -757,7 +1161,6 @@ export function MatchPreviewTable({
                   )}
                 </div>
 
-                {/* 和牌手牌展示 */}
                 {match.lastResult.winTile && (
                   <div className="th-result-hand">
                     {match.lastResult.winningHand.map((t) => (
@@ -766,10 +1169,16 @@ export function MatchPreviewTable({
                     <div className="th-result-win-gap">
                       <MahjongTile code={match.lastResult.winTile.code} size="sm" pose="flat" />
                     </div>
+                    {match.lastResult.winningMelds.length > 0 && (
+                      <div className="th-result-melds">
+                        {match.lastResult.winningMelds.map((m) => (
+                          <MeldGroupView key={m.id} meld={m} size="xs" />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* 役种与番数清单 */}
                 {match.lastResult.yaku.length > 0 && (
                   <div className="th-yaku-grid">
                     {match.lastResult.yaku.map((y, idx) => (
@@ -785,7 +1194,6 @@ export function MatchPreviewTable({
                   </div>
                 )}
 
-                {/* 四家点棒变动 */}
                 <div className="th-deltas-grid">
                   {match.players.map((p, idx) => {
                     const delta = match.lastResult!.pointDeltas[idx];
