@@ -7,6 +7,7 @@ import { CharacterPortrait } from './components/CharacterPortrait';
 import { CharacterSelectPanel } from './components/CharacterSelectPanel';
 import { MatchPreviewTable } from './components/MatchPreviewTable';
 import { RuleSettingsPanel } from './components/RuleSettingsPanel';
+import { playUiClick, unlockAudio } from './sound';
 
 type Screen = 'lobby' | 'rules' | 'characters' | 'table';
 
@@ -30,6 +31,8 @@ export default function App() {
   };
 
   const handleStartMatch = () => {
+    unlockAudio();
+    playUiClick();
     setSeats(
       buildMatchSeats(
         selectedChar,

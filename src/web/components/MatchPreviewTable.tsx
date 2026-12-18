@@ -1,5 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
-import { LogOut, Menu, RefreshCw, SlidersHorizontal, Sparkles, Trophy, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  LogOut,
+  Menu,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+  Trophy,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import {
   analyzeNodokaDiscards,
   checkHisaBadWait,
@@ -37,6 +48,22 @@ import { kindToLabel } from '../../engine/tiles';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../../engine/types';
 import { CharacterPortrait } from './CharacterPortrait';
 import { MahjongTile } from './MahjongTile';
+import {
+  getSoundVolume,
+  isSoundMuted,
+  playCall,
+  playCallPrompt,
+  playDrawRound,
+  playRiichi,
+  playSuperpower,
+  playTileDiscard,
+  playTileDraw,
+  playUiClick,
+  playWin,
+  setSoundMuted,
+  setSoundVolume,
+  unlockAudio,
+} from '../sound';
 
 interface MatchPreviewTableProps {
   rules: RoomRules;
@@ -159,6 +186,42 @@ export function MatchPreviewTable({
   const [noCall, setNoCall] = useState(false);
   const [autoTsumogiri, setAutoTsumogiri] = useState(false);
 
+  // 音效开关与音量（持久化在浏览器本地，控制项收敛在右上角菜单内）
+  const [soundMuted, setSoundMutedState] = useState<boolean>(() => isSoundMuted());
+  const [soundVol, setSoundVolState] = useState<number>(() => Math.round(getSoundVolume() * 100));
+
+  const lastPlayedDiscardIdRef = useRef<string | null>(null);
+  const lastPlayedAnnSeqRef = useRef<number>(0);
+  const lastPlayedCutInIdRef = useRef<number>(0);
+  const lastPlayedDrawIdRef = useRef<string | null>(null);
+  const lastPlayedPromptIdRef = useRef<string | null>(null);
+  const lastPlayedResultRef = useRef<MatchState['lastResult']>(null);
+
+  useEffect(() => {
+    const onFirstGesture = () => unlockAudio();
+    window.addEventListener('pointerdown', onFirstGesture, { once: true });
+    return () => window.removeEventListener('pointerdown', onFirstGesture);
+  }, []);
+
+  const handleToggleMute = () => {
+    const nextMuted = !soundMuted;
+    setSoundMuted(nextMuted);
+    setSoundMutedState(nextMuted);
+    if (!nextMuted) {
+      unlockAudio();
+      playTileDiscard(false);
+    }
+  };
+
+  const handleVolumeChange = (pct: number) => {
+    setSoundVolState(pct);
+    setSoundVolume(pct / 100);
+    if (pct > 0 && soundMuted) {
+      setSoundMuted(false);
+      setSoundMutedState(false);
+    }
+  };
+
   useEffect(() => {
     setMatch(createNewMatch(seats, rules));
     setRiichiSelecting(false);
@@ -166,27 +229,77 @@ export function MatchPreviewTable({
     setAiPulling(null);
   }, [seats, rules]);
 
-  // 喊话角标持续 1.2 秒后自动消失
+  // 喊话角标持续 1.2 秒后自动消失，并触发吃/碰/杠对应音效
   useEffect(() => {
     const ann = match.lastAnnouncement;
     if (!ann) return;
     setActiveBanner(ann);
+    if (ann.seq !== lastPlayedAnnSeqRef.current) {
+      lastPlayedAnnSeqRef.current = ann.seq;
+      if (ann.text.includes('吃')) {
+        playCall('chi');
+      } else if (ann.text.includes('碰')) {
+        playCall('pon');
+      } else if (ann.text.includes('杠')) {
+        playCall('kan');
+      }
+    }
     const timer = window.setTimeout(() => {
       setActiveBanner((curr) => (curr?.seq === ann.seq ? null : curr));
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [match.lastAnnouncement]);
 
-  // 超能力 Cut-in 演出持续 2.1 秒后自动消失
+  // 超能力 Cut-in 演出持续 2.1 秒后自动消失，并播放角色专属技能音效
   useEffect(() => {
     const cut = match.lastCutIn;
     if (!cut) return;
     setActiveCutIn(cut);
+    if (cut.id !== lastPlayedCutInIdRef.current) {
+      lastPlayedCutInIdRef.current = cut.id;
+      playSuperpower(cut.characterId);
+    }
     const timer = window.setTimeout(() => {
       setActiveCutIn((curr) => (curr?.id === cut.id ? null : curr));
     }, 2100);
     return () => window.clearTimeout(timer);
   }, [match.lastCutIn]);
+
+  // 出牌与立直宣言音效（每打出一张新牌播放清脆「啪」声；立直宣言牌附带立直棒声）
+  useEffect(() => {
+    const ld = match.lastDiscard;
+    if (!ld) {
+      lastPlayedDiscardIdRef.current = null;
+      return;
+    }
+    if (ld.tile.id === lastPlayedDiscardIdRef.current) return;
+    lastPlayedDiscardIdRef.current = ld.tile.id;
+
+    const seatDiscards = match.players[ld.seatIndex]?.discards;
+    const latestEntry = seatDiscards?.[seatDiscards.length - 1];
+    if (latestEntry?.tile.id === ld.tile.id && latestEntry.isRiichiDeclare) {
+      playRiichi();
+    } else {
+      playTileDiscard(false);
+    }
+  }, [match.lastDiscard, match.players]);
+
+  // 结算音效（自摸 / 荣和按番数分级播放，荒牌流局播放舒缓收尾音）
+  useEffect(() => {
+    const res = match.lastResult;
+    if (!res) {
+      lastPlayedResultRef.current = null;
+      return;
+    }
+    if (res === lastPlayedResultRef.current) return;
+    lastPlayedResultRef.current = res;
+
+    if (res.type === 'tsumo' || res.type === 'ron') {
+      playWin(res.type, res.totalHan);
+    } else {
+      playDrawRound();
+    }
+  }, [match.lastResult]);
 
   // 退出鸣牌阶段时自动收起吃牌组合面板
   useEffect(() => {
@@ -245,6 +358,29 @@ export function MatchPreviewTable({
       humanCallOption.chiOptions.length > 0
     );
   }, [humanCallOption, aiHasHigherPriorityRon, noCall]);
+
+  // 玩家摸入新牌时的轻触音效（跳过起手配牌首帧，避免刚开局噪杂）
+  useEffect(() => {
+    const drawnId = bottomPlayer.drawnTile?.id ?? null;
+    if (!drawnId) return;
+    if (lastPlayedDrawIdRef.current === null) {
+      lastPlayedDrawIdRef.current = drawnId;
+      return;
+    }
+    if (drawnId !== lastPlayedDrawIdRef.current && match.phase === 'awaiting_discard') {
+      lastPlayedDrawIdRef.current = drawnId;
+      playTileDraw();
+    }
+  }, [bottomPlayer.drawnTile?.id, match.phase]);
+
+  // 玩家出现可吃/碰/杠/荣和提示时播放轻微提示音
+  useEffect(() => {
+    if (!humanHasVisibleCall || !match.pendingCallOffer) return;
+    const offerTileId = match.pendingCallOffer.tile.id;
+    if (offerTileId === lastPlayedPromptIdRef.current) return;
+    lastPlayedPromptIdRef.current = offerTileId;
+    playCallPrompt(Boolean(humanCallOption?.canRon));
+  }, [humanHasVisibleCall, match.pendingCallOffer, humanCallOption?.canRon]);
 
   const humanTenpaiWaits = useMemo(
     () =>
@@ -705,6 +841,30 @@ export function MatchPreviewTable({
                 <div className="ba-floating-menu-head">
                   <span>{rules.enableSuperpowers ? '超能力对战' : '纯日麻模式'}</span>
                   <small>起点 {rules.startingPoints}</small>
+                </div>
+                <div className="ba-menu-sound-box">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ba-menu-sound-toggle"
+                    onClick={handleToggleMute}
+                  >
+                    {soundMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                    <span>{soundMuted ? '音效：已静音' : `音效：${soundVol}%`}</span>
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={soundMuted ? 0 : soundVol}
+                    aria-label="音效音量"
+                    className="ba-menu-sound-slider"
+                    onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                    onPointerUp={() => {
+                      if (!isSoundMuted()) playUiClick();
+                    }}
+                  />
                 </div>
                 <button
                   type="button"

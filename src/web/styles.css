@@ -1176,6 +1176,26 @@ button:focus-visible {
   color: #b91c1c;
 }
 
+.ba-menu-sound-box {
+  padding: 2px 4px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #edf2f8;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ba-menu-sound-toggle {
+  padding: 6px 6px !important;
+}
+
+.ba-menu-sound-slider {
+  width: calc(100% - 12px);
+  margin: 0 6px;
+  accent-color: var(--ba-cyan);
+  cursor: pointer;
+}
+
 /* 对家手牌与副露行 */
 .th-top-player-strip {
   display: flex;
