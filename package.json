@@ -3,16 +3,22 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "server": "tsx server/index.ts",
+    "start": "tsx server/index.ts",
     "build": "tsc -b && vite build",
+    "serve": "npm run build && npm start",
     "preview": "vite preview"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "tsx": "^4.23.16",
     "ws": "^8.23.4"
   },
   "devDependencies": {
@@ -20,7 +26,6 @@
     "@types/react-dom": "^19.1.2",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.5.0",
-    "tsx": "^4.23.16",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
   }

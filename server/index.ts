@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { buildMultiplayerSeats, CHARACTER_MAP } from '../src/engine/characters';
 import {
@@ -31,11 +35,32 @@ import type { CharacterId, RoomRules } from '../src/engine/types';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DIST_DIR = path.resolve(SERVER_DIR, '../dist');
+const SERVER_START_TIME = Date.now();
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+};
 
 interface ConnectedClient {
   id: string;
   ws: WebSocket;
   roomCode: string | null;
+  isAlive: boolean;
 }
 
 type HumanCallChoice =
@@ -510,10 +535,130 @@ function sanitizeCharacterId(id: string): CharacterId {
   return (id in CHARACTER_MAP ? id : 'saki') as CharacterId;
 }
 
-const wss = new WebSocketServer({ host: '0.0.0.0', port: PORT });
+function serveStaticOrStatus(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const pathname = url.pathname;
 
-wss.on('listening', () => {
-  console.log(`[saki-mahjong] Multiplayer WebSocket server listening on ws://0.0.0.0:${PORT}`);
+  if (pathname === '/healthz') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(
+      JSON.stringify({
+        ok: true,
+        rooms: rooms.size,
+        clients: clients.size,
+        uptimeSec: Math.floor((Date.now() - SERVER_START_TIME) / 1000),
+      }),
+    );
+    return;
+  }
+
+  if (pathname === '/ws') {
+    res.writeHead(426, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Upgrade Required: please connect via WebSocket.');
+    return;
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method Not Allowed');
+    return;
+  }
+
+  const indexPath = path.join(DIST_DIR, 'index.html');
+  if (!fs.existsSync(indexPath)) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(
+      `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>SakiPL 联机服务端</title>` +
+        `<body style="font-family:system-ui,sans-serif;padding:32px;background:#f4f9ff;color:#1b2c44">` +
+        `<h2>天才麻将少女 · 联机服务端运行中</h2>` +
+        `<p>WebSocket 通道 <code>/ws</code> 与健康检查 <code>/healthz</code> 已就绪。</p>` +
+        `<p>当前尚未构建生产静态网页：开发模式请访问 Vite 页面（<code>http://127.0.0.1:5173/</code>）；` +
+        `公网或单端口运行请先执行 <code>npm run serve</code>。</p>` +
+        `</body></html>`,
+    );
+    return;
+  }
+
+  let decodedPath = pathname;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
+
+  const relPath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+  const candidatePath = path.resolve(DIST_DIR, relPath);
+  const insideDist = candidatePath === DIST_DIR || candidatePath.startsWith(`${DIST_DIR}${path.sep}`);
+
+  let targetFile: string | null = null;
+  if (insideDist && fs.existsSync(candidatePath) && fs.statSync(candidatePath).isFile()) {
+    targetFile = candidatePath;
+  } else if (!path.extname(relPath) || relPath.endsWith('.html')) {
+    targetFile = indexPath;
+  }
+
+  if (!targetFile) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+    return;
+  }
+
+  const ext = path.extname(targetFile).toLowerCase();
+  const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+  const isImmutableAsset =
+    targetFile !== indexPath && relPath.startsWith('assets/') && !relPath.startsWith('assets/media/');
+
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Cache-Control': isImmutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  fs.createReadStream(targetFile).pipe(res);
+}
+
+const httpServer = http.createServer(serveStaticOrStatus);
+const wss = new WebSocketServer({ noServer: true });
+
+httpServer.on('upgrade', (req, socket, head) => {
+  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+  if (pathname !== '/ws' && pathname !== '/') {
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit('connection', ws, req);
+  });
+});
+
+// 25 秒心跳保活：防止 Render / Zeabur / Cloudflare Tunnel 代理静默断开空闲长连接
+const heartbeatTimer = setInterval(() => {
+  for (const client of clients.values()) {
+    if (!client.isAlive) {
+      client.ws.terminate();
+      continue;
+    }
+    client.isAlive = false;
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.ping();
+    }
+  }
+}, 25000);
+heartbeatTimer.unref?.();
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  const hasDist = fs.existsSync(path.join(DIST_DIR, 'index.html'));
+  console.log(
+    `[saki-mahjong] Unified HTTP+WS server listening on http://0.0.0.0:${PORT} (ws: /ws, static dist: ${hasDist ? 'enabled' : 'not built'})`,
+  );
 });
 
 wss.on('connection', (ws) => {
@@ -521,8 +666,12 @@ wss.on('connection', (ws) => {
     id: makeClientId(),
     ws,
     roomCode: null,
+    isAlive: true,
   };
   clients.set(client.id, client);
+  ws.on('pong', () => {
+    client.isAlive = true;
+  });
   sendMsg(ws, { type: 'welcome', clientId: client.id });
 
   ws.on('message', (raw) => {

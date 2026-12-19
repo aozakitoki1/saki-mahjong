@@ -5,6 +5,7 @@ import {
   Copy,
   Crown,
   DoorOpen,
+  Link2,
   Play,
   PlusCircle,
   Wifi,
@@ -18,6 +19,8 @@ import { CharacterPortrait } from './CharacterPortrait';
 
 interface MultiplayerLobbyPanelProps {
   connected: boolean;
+  slowConnect?: boolean;
+  initialJoinCode?: string;
   clientId: string | null;
   room: RoomSnapshot | null;
   errorText: string | null;
@@ -36,6 +39,8 @@ interface MultiplayerLobbyPanelProps {
 
 export function MultiplayerLobbyPanel({
   connected,
+  slowConnect = false,
+  initialJoinCode = '',
   clientId,
   room,
   errorText,
@@ -51,17 +56,21 @@ export function MultiplayerLobbyPanel({
   onLeaveRoom,
   onBack,
 }: MultiplayerLobbyPanelProps) {
-  const [joinCode, setJoinCode] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [joinCode, setJoinCode] = useState(initialJoinCode);
+  const [copiedMode, setCopiedMode] = useState<'none' | 'code' | 'link'>('none');
 
   const isHost = Boolean(room && clientId && room.hostClientId === clientId);
 
-  const handleCopyCode = async () => {
+  const handleCopy = async (mode: 'code' | 'link') => {
     if (!room) return;
+    const text =
+      mode === 'code'
+        ? room.roomCode
+        : `${window.location.origin}${window.location.pathname}?room=${room.roomCode}`;
     try {
-      await navigator.clipboard.writeText(room.roomCode);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      await navigator.clipboard.writeText(text);
+      setCopiedMode(mode);
+      window.setTimeout(() => setCopiedMode('none'), 1800);
     } catch {
       // ignore clipboard errors
     }
@@ -89,6 +98,12 @@ export function MultiplayerLobbyPanel({
           {connected ? '联机服务在线' : '等待联机服务…'}
         </span>
       </header>
+
+      {!connected && slowConnect && (
+        <div className="ba-mp-wakeup">
+          正在连接 / 唤醒联机服务器… 如果部署在 Render / Zeabur 等免费云平台，休眠后首次唤醒通常需要 30～60 秒，请稍候片刻（会自动重连）。
+        </div>
+      )}
 
       {errorText && <div className="ba-mp-error">{errorText}</div>}
 
@@ -144,8 +159,13 @@ export function MultiplayerLobbyPanel({
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
               />
             </label>
+            {initialJoinCode && joinCode === initialJoinCode && (
+              <div className="ba-mp-invite-hint">
+                已通过好友邀请链接自动填入房号「{initialJoinCode}」，点击下方按钮即可入座！
+              </div>
+            )}
             <p className="ba-mp-tip">
-              同一局域网或本机打开两个浏览器标签页，一侧点「创建友人房」，另一侧输入 6 位房号即可同桌超能力对战；不足 4 人时剩余空位自动由 AI 补齐！
+              把邀请链接或 6 位房号发给好友即可同桌超能力对战（支持局域网、内网穿透或免费云端部署）；不足 4 人时剩余空位自动由 AI 补齐！
             </p>
             <button
               type="button"
@@ -163,9 +183,21 @@ export function MultiplayerLobbyPanel({
             <div className="ba-mp-code-box">
               <span>房间号</span>
               <strong>{room.roomCode}</strong>
-              <button type="button" className="ba-mp-copy-btn" onClick={handleCopyCode}>
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? '已复制' : '复制房号'}
+              <button
+                type="button"
+                className="ba-mp-copy-btn"
+                onClick={() => handleCopy('code')}
+              >
+                {copiedMode === 'code' ? <Check size={14} /> : <Copy size={14} />}
+                {copiedMode === 'code' ? '已复制房号' : '复制房号'}
+              </button>
+              <button
+                type="button"
+                className="ba-mp-copy-btn is-link"
+                onClick={() => handleCopy('link')}
+              >
+                {copiedMode === 'link' ? <Check size={14} /> : <Link2 size={14} />}
+                {copiedMode === 'link' ? '已复制链接' : '复制邀请链接'}
               </button>
             </div>
             <div className="ba-mp-room-rule-summary">

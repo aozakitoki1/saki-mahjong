@@ -24,8 +24,18 @@ import { playUiClick, unlockAudio } from './sound';
 
 type Screen = 'lobby' | 'rules' | 'characters' | 'table' | 'multiplayer' | 'online_table';
 
+function readInitialInviteCode(): string {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('room') ?? '';
+    return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('lobby');
+  const [initialInviteCode] = useState<string>(() => readInitialInviteCode());
+  const [screen, setScreen] = useState<Screen>(() => (initialInviteCode ? 'multiplayer' : 'lobby'));
   const [rules, setRules] = useState<RoomRules>({ ...DEFAULT_ROOM_RULES });
   const [selectedChar, setSelectedChar] = useState<CharacterId>('saki');
   const [aiOpponents, setAiOpponents] = useState<
@@ -44,6 +54,7 @@ export default function App() {
   // === M5 多人联机客户端状态 ===
   const wsRef = useRef<WebSocket | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
+  const [wsSlowConnect, setWsSlowConnect] = useState(false);
   const [mpClientId, setMpClientId] = useState<string | null>(null);
   const [mpRoom, setMpRoom] = useState<RoomSnapshot | null>(null);
   const [mpError, setMpError] = useState<string | null>(null);
@@ -76,6 +87,7 @@ export default function App() {
         wsRef.current = null;
       }
       setWsConnected(false);
+      setWsSlowConnect(false);
       setMpRoom(null);
       setOnlineMatch(null);
       return;
@@ -87,6 +99,9 @@ export default function App() {
     const wsUrl = `${proto}//${window.location.host}/ws`;
     let cancelled = false;
     let reconnectTimer: number | undefined;
+    const slowTimer = window.setTimeout(() => {
+      if (!cancelled) setWsSlowConnect(true);
+    }, 3500);
 
     const connect = () => {
       if (cancelled) return;
@@ -95,7 +110,9 @@ export default function App() {
 
       ws.onopen = () => {
         if (cancelled) return;
+        window.clearTimeout(slowTimer);
         setWsConnected(true);
+        setWsSlowConnect(false);
         setMpError(null);
       };
 
@@ -138,6 +155,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(slowTimer);
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       if (wsRef.current) {
         wsRef.current.close();
@@ -331,6 +349,8 @@ export default function App() {
       {screen === 'multiplayer' && (
         <MultiplayerLobbyPanel
           connected={wsConnected}
+          slowConnect={wsSlowConnect}
+          initialJoinCode={initialInviteCode}
           clientId={mpClientId}
           room={mpRoom}
           errorText={mpError}
@@ -372,7 +392,12 @@ export default function App() {
             sendWs({ type: 'leave_room' });
             setMpRoom(null);
           }}
-          onBack={() => setScreen('lobby')}
+          onBack={() => {
+            if (window.location.search.includes('room=')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+            setScreen('lobby');
+          }}
         />
       )}
 
