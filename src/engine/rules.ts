@@ -74,4 +74,5 @@ export const AI_DIFFICULTY_LABELS: Record<RoomRules['aiDifficulty'], string> = {
   easy: '休闲',
   normal: '标准',
   hard: '进阶',
+  master: '雀圣',
 };

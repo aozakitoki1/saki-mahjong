@@ -1,6 +1,6 @@
 export type MatchLength = 'one_hand' | 'east' | 'hanchan';
 export type ThinkingTime = 'unlimited' | '5_20' | '3_5';
-export type AiDifficulty = 'easy' | 'normal' | 'hard';
+export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'master';
 export type SeatWind = 'east' | 'south' | 'west' | 'north';
 export type MeldType = 'chi' | 'pon' | 'daiminkan' | 'ankan' | 'kakan';
 
@@ -25,8 +25,8 @@ export type AbilityTriggerType = 'passive' | 'active' | 'conditional_form';
 
 export interface RoomRules {
   matchLength: MatchLength;
-  startingPoints: 20000 | 25000 | 30000;
-  returnPoints: 25000 | 30000 | 35000;
+  startingPoints: number;
+  returnPoints: number;
   openTanyao: boolean;
   redDora: boolean;
   bustEndsGame: boolean;

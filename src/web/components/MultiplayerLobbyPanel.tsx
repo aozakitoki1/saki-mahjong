@@ -235,18 +235,48 @@ export function MultiplayerLobbyPanel({
               <label className="ba-mp-inline-rule-item">
                 <span>起点</span>
                 <select
-                  value={room.rules.startingPoints}
-                  onChange={(e) =>
+                  value={
+                    [20000, 25000, 30000, 50000, 100000].includes(room.rules.startingPoints)
+                      ? room.rules.startingPoints
+                      : 'custom'
+                  }
+                  onChange={(e) => {
+                    if (e.target.value === 'custom') return;
+                    const v = Number(e.target.value);
                     onUpdateRules({
                       ...room.rules,
-                      startingPoints: Number(e.target.value) as RoomRules['startingPoints'],
-                    })
-                  }
+                      startingPoints: v,
+                      returnPoints: v === 25000 ? 30000 : v,
+                    });
+                  }}
                 >
+                  <option value={20000}>20000</option>
                   <option value={25000}>25000</option>
                   <option value={30000}>30000</option>
-                  <option value={20000}>20000</option>
+                  <option value={50000}>50000</option>
+                  <option value={100000}>100000</option>
+                  <option value="custom">自定义</option>
                 </select>
+                <input
+                  type="number"
+                  className="ba-mp-points-input"
+                  min={1000}
+                  max={500000}
+                  step={1000}
+                  aria-label="自定义起始点数"
+                  value={room.rules.startingPoints}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    if (Number.isFinite(raw) && raw > 0) {
+                      const next = Math.min(500000, Math.max(1000, Math.round(raw / 100) * 100));
+                      onUpdateRules({
+                        ...room.rules,
+                        startingPoints: next,
+                        returnPoints: next === 25000 ? 30000 : next,
+                      });
+                    }
+                  }}
+                />
               </label>
               <button
                 type="button"

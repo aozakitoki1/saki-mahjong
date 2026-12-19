@@ -1144,7 +1144,7 @@ export function MatchPreviewTable({
           <CharacterPortrait
             character={player.character}
             customUrl={customPortraits[player.character.id]}
-            variant="card"
+            variant="avatar"
           />
         </div>
 

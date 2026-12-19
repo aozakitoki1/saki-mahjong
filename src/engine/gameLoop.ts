@@ -35,6 +35,7 @@ import {
   type KomakiGodType,
   type SuperpowerCutIn,
 } from './abilities';
+import { chooseSmartAiDiscard } from './aiBrain';
 import { CHARACTER_MAP } from './characters';
 import {
   calculateShanten,
@@ -2555,46 +2556,8 @@ export function decideAiAction(state: MatchState): AiDecision {
     };
   }
 
-  // 5. 满足立直条件宣告立直（竹井久 AI 优先挑能形成恶听的立直切牌）
+  // 5. 进阶 / 雀圣：接入完整攻守 AI 引擎（现物/筋牌/壁牌避铳 + Push/Fold 权衡 + 好形多枚听口与智能默听）
   const riichiIds = getRiichiDiscardableIds(state, seatIndex);
-  if (riichiIds.length > 0) {
-    let chosenId = riichiIds[0];
-    if (state.rules.enableSuperpowers && p.character.id === 'hisa' && riichiIds.length > 1) {
-      const visible = getPublicVisibleCounts(state);
-      const all = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
-      const badWaitChoice = riichiIds.find((cid) => {
-        const rem = all.filter((t) => t.id !== cid);
-        return checkHisaBadWait({ hand: rem, melds: p.melds, visibleCounts: visible }).isBadWait;
-      });
-      if (badWaitChoice) chosenId = badWaitChoice;
-    } else if (
-      state.rules.enableSuperpowers &&
-      p.character.id === 'kuro' &&
-      !p.kuroSealedThisRound &&
-      riichiIds.length > 1
-    ) {
-      // 松实玄 AI 立直时优先切非宝牌，保住【龙王之爱】
-      const all = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
-      const doraKinds = getActiveDoraKinds(state, false);
-      const nonDoraRiichi = riichiIds.find((cid) => {
-        const t = all.find((x) => x.id === cid);
-        return t && !isTileDoraOrRed(t, doraKinds);
-      });
-      if (nonDoraRiichi) chosenId = nonDoraRiichi;
-    }
-
-    const isTsumogiri = p.drawnTile?.id === chosenId;
-    return {
-      type: 'discard',
-      seatIndex,
-      tileId: chosenId,
-      declareRiichi: true,
-      tsumogiri: isTsumogiri,
-      handIndex: isTsumogiri ? -1 : p.hand.findIndex((t) => t.id === chosenId),
-    };
-  }
-
-  // 6. 按牌效选择切牌（结合松实玄护宝牌、福路美穗子右眼避铳）
   let aiForbidden = [...p.forbiddenDiscardKinds];
   if (state.rules.enableSuperpowers) {
     const allTiles = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
@@ -2617,6 +2580,67 @@ export function decideAiAction(state: MatchState): AiDecision {
         aiForbidden = [...aiForbidden, ...danger];
       }
     }
+  }
+
+  if (state.rules.aiDifficulty === 'hard' || state.rules.aiDifficulty === 'master') {
+    const visible = getPublicVisibleCounts(state);
+    const doraKinds = getActiveDoraKinds(state, false);
+    const smart = chooseSmartAiDiscard({
+      state,
+      seatIndex,
+      riichiDiscardableIds: riichiIds,
+      doraKinds,
+      visibleCounts: visible,
+      forbiddenKinds: aiForbidden,
+      badWaitPredicate: (rem) =>
+        checkHisaBadWait({ hand: rem, melds: p.melds, visibleCounts: visible }).isBadWait,
+    });
+    const isTsumogiri = p.drawnTile?.id === smart.tile.id;
+    return {
+      type: 'discard',
+      seatIndex,
+      tileId: smart.tile.id,
+      declareRiichi: smart.declareRiichi,
+      tsumogiri: isTsumogiri,
+      handIndex: isTsumogiri ? -1 : p.hand.findIndex((t) => t.id === smart.tile.id),
+    };
+  }
+
+  // 休闲 / 标准：基础牌效 + 立直逻辑
+  if (riichiIds.length > 0) {
+    let chosenId = riichiIds[0];
+    if (state.rules.enableSuperpowers && p.character.id === 'hisa' && riichiIds.length > 1) {
+      const visible = getPublicVisibleCounts(state);
+      const all = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
+      const badWaitChoice = riichiIds.find((cid) => {
+        const rem = all.filter((t) => t.id !== cid);
+        return checkHisaBadWait({ hand: rem, melds: p.melds, visibleCounts: visible }).isBadWait;
+      });
+      if (badWaitChoice) chosenId = badWaitChoice;
+    } else if (
+      state.rules.enableSuperpowers &&
+      p.character.id === 'kuro' &&
+      !p.kuroSealedThisRound &&
+      riichiIds.length > 1
+    ) {
+      const all = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
+      const doraKinds = getActiveDoraKinds(state, false);
+      const nonDoraRiichi = riichiIds.find((cid) => {
+        const t = all.find((x) => x.id === cid);
+        return t && !isTileDoraOrRed(t, doraKinds);
+      });
+      if (nonDoraRiichi) chosenId = nonDoraRiichi;
+    }
+
+    const isTsumogiri = p.drawnTile?.id === chosenId;
+    return {
+      type: 'discard',
+      seatIndex,
+      tileId: chosenId,
+      declareRiichi: true,
+      tsumogiri: isTsumogiri,
+      handIndex: isTsumogiri ? -1 : p.hand.findIndex((t) => t.id === chosenId),
+    };
   }
 
   const chosen = chooseAiDiscard(

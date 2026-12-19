@@ -319,6 +319,16 @@ button:focus-visible {
   display: block;
 }
 
+/* 当尚未单独放入 avatars/{id}.* 头像图时，自动从全身/半身立绘轻度聚焦头部特写（降低倍率减少锯齿模糊） */
+.ba-portrait-img.is-avatar-headcrop {
+  transform: scale(1.85);
+  transform-origin: 50% 8%;
+  object-fit: cover;
+  object-position: center top;
+  image-rendering: auto;
+  backface-visibility: hidden;
+}
+
 .ba-portrait-placeholder {
   position: relative;
   z-index: 1;
@@ -1522,6 +1532,7 @@ button:focus-visible {
 .th-river-top {
   grid-column: 2;
   grid-row: 1;
+  width: 227px;
   flex-direction: column-reverse;
   align-items: flex-end;
   justify-self: center;
@@ -1530,40 +1541,53 @@ button:focus-visible {
 
 .th-river-top .th-river-line {
   flex-direction: row-reverse;
+  justify-content: flex-start;
 }
 
 .th-river-bottom {
   grid-column: 2;
   grid-row: 3;
+  width: 227px;
   flex-direction: column;
   align-items: flex-start;
   justify-self: center;
   align-self: start;
 }
 
+.th-river-bottom .th-river-line {
+  flex-direction: row;
+  justify-content: flex-start;
+}
+
 .th-river-left {
   grid-column: 1;
   grid-row: 2;
+  height: 227px;
   flex-direction: row-reverse;
+  align-items: flex-start;
   justify-self: end;
   align-self: center;
 }
 
 .th-river-left .th-river-line {
   flex-direction: column;
+  justify-content: flex-start;
   gap: 0;
 }
 
 .th-river-right {
   grid-column: 3;
   grid-row: 2;
+  height: 227px;
   flex-direction: row;
+  align-items: flex-end;
   justify-self: start;
   align-self: center;
 }
 
 .th-river-right .th-river-line {
   flex-direction: column-reverse;
+  justify-content: flex-start;
   gap: 0;
 }
 
@@ -3026,6 +3050,42 @@ button:focus-visible {
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
+}
+
+.ba-mp-points-input {
+  width: 82px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--ba-line);
+  background: #f5faff;
+  color: var(--ba-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.ba-points-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.ba-points-input {
+  width: 98px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1.5px solid var(--ba-line);
+  background: #f8fbff;
+  color: var(--ba-ink);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.ba-points-input:focus,
+.ba-mp-points-input:focus {
+  outline: none;
+  border-color: var(--ba-cyan);
 }
 
 .ba-mp-rule-toggle-btn {

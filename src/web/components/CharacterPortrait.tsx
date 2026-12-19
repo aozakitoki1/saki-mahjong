@@ -4,7 +4,8 @@ import type { CharacterProfile } from '../../engine/types';
 interface CharacterPortraitProps {
   character: CharacterProfile;
   customUrl?: string;
-  variant?: 'panel' | 'hero' | 'card';
+  customAvatarUrl?: string;
+  variant?: 'panel' | 'hero' | 'card' | 'avatar';
 }
 
 const PORTRAIT_THEMES: Record<
@@ -108,24 +109,50 @@ const EXTENSIONS = ['png', 'webp', 'jpg'] as const;
 export function CharacterPortrait({
   character,
   customUrl,
+  customAvatarUrl,
   variant = 'panel',
 }: CharacterPortraitProps) {
   const [extIndex, setExtIndex] = useState(0);
   const [localFailed, setLocalFailed] = useState(false);
+  /** avatar 变体优先查找独立 /assets/media/avatars/{id}.*，不存在时自动回退到立绘并放大裁切头部特写 */
+  const [avatarDirDone, setAvatarDirDone] = useState(variant !== 'avatar');
 
   useEffect(() => {
     setExtIndex(0);
     setLocalFailed(false);
-  }, [character.id, customUrl]);
+    setAvatarDirDone(variant !== 'avatar');
+  }, [character.id, customUrl, customAvatarUrl, variant]);
 
   const theme = PORTRAIT_THEMES[character.id];
-  const candidateSrc = customUrl
-    ? customUrl
-    : !localFailed
-      ? `/assets/media/portraits/${character.id}.${EXTENSIONS[extIndex]}`
-      : undefined;
+  const usingDedicatedAvatar =
+    variant === 'avatar' && (Boolean(customAvatarUrl) || !avatarDirDone);
+
+  const candidateSrc =
+    variant === 'avatar' && customAvatarUrl
+      ? customAvatarUrl
+      : variant === 'avatar' && !avatarDirDone
+        ? `/assets/media/avatars/${character.id}.${EXTENSIONS[extIndex]}`
+        : customUrl
+          ? customUrl
+          : !localFailed
+            ? `/assets/media/portraits/${character.id}.${EXTENSIONS[extIndex]}`
+            : undefined;
 
   const handleImgError = () => {
+    if (variant === 'avatar' && customAvatarUrl) {
+      setAvatarDirDone(true);
+      setExtIndex(0);
+      return;
+    }
+    if (variant === 'avatar' && !avatarDirDone) {
+      if (extIndex + 1 < EXTENSIONS.length) {
+        setExtIndex((prev) => prev + 1);
+      } else {
+        setAvatarDirDone(true);
+        setExtIndex(0);
+      }
+      return;
+    }
     if (customUrl) {
       setLocalFailed(true);
       return;
@@ -136,6 +163,11 @@ export function CharacterPortrait({
       setLocalFailed(true);
     }
   };
+
+  const imgClassName =
+    variant === 'avatar' && !usingDedicatedAvatar
+      ? 'ba-portrait-img is-avatar-headcrop'
+      : 'ba-portrait-img';
 
   return (
     <div
@@ -152,8 +184,8 @@ export function CharacterPortrait({
       {candidateSrc ? (
         <img
           src={candidateSrc}
-          alt={`${character.name}立绘`}
-          className="ba-portrait-img"
+          alt={variant === 'avatar' ? `${character.name}头像` : `${character.name}立绘`}
+          className={imgClassName}
           onError={handleImgError}
         />
       ) : (

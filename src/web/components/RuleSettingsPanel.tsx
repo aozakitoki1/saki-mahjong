@@ -164,26 +164,82 @@ export function RuleSettingsPanel({ rules, onChange, onBack }: RuleSettingsPanel
                 }))}
                 onSelect={(v) => update('matchLength', v)}
               />
-              <Segmented
-                label="起始点数"
-                value={rules.startingPoints}
-                options={[
-                  { value: 20000 as const, label: '20000' },
-                  { value: 25000 as const, label: '25000' },
-                  { value: 30000 as const, label: '30000' },
-                ]}
-                onSelect={(v) => update('startingPoints', v)}
-              />
-              <Segmented
-                label="返点（一位必要点）"
-                value={rules.returnPoints}
-                options={[
-                  { value: 25000 as const, label: '25000' },
-                  { value: 30000 as const, label: '30000' },
-                  { value: 35000 as const, label: '35000' },
-                ]}
-                onSelect={(v) => update('returnPoints', v)}
-              />
+              <div className="ba-field-row">
+                <div className="ba-field-label">
+                  <span>起始点数</span>
+                  <small>超能力场推荐 50000 或 100000（支持任意自定义 1,000～500,000）</small>
+                </div>
+                <div className="ba-points-control">
+                  <div className="ba-segmented">
+                    {[25000, 30000, 50000, 100000].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`ba-seg-btn ${rules.startingPoints === v ? 'is-active' : ''}`}
+                        onClick={() => {
+                          onChange({
+                            ...rules,
+                            startingPoints: v,
+                            returnPoints: v === 25000 ? 30000 : v,
+                          });
+                        }}
+                      >
+                        {v === 100000 ? '100000' : v}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="number"
+                    className="ba-points-input"
+                    min={1000}
+                    max={500000}
+                    step={1000}
+                    aria-label="自定义起始点数"
+                    value={rules.startingPoints}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      if (Number.isFinite(raw) && raw > 0) {
+                        update('startingPoints', Math.min(500000, Math.max(1000, Math.round(raw / 100) * 100)));
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="ba-field-row">
+                <div className="ba-field-label">
+                  <span>返点（一位必要点）</span>
+                  <small>终局计算顺位马时的基准返点</small>
+                </div>
+                <div className="ba-points-control">
+                  <div className="ba-segmented">
+                    {[30000, 35000, 50000, 100000].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`ba-seg-btn ${rules.returnPoints === v ? 'is-active' : ''}`}
+                        onClick={() => update('returnPoints', v)}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="number"
+                    className="ba-points-input"
+                    min={1000}
+                    max={500000}
+                    step={1000}
+                    aria-label="自定义返点"
+                    value={rules.returnPoints}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      if (Number.isFinite(raw) && raw > 0) {
+                        update('returnPoints', Math.min(500000, Math.max(1000, Math.round(raw / 100) * 100)));
+                      }
+                    }}
+                  />
+                </div>
+              </div>
               <Toggle
                 label="食断（喰いタン）"
                 hint="副露后依然允许成立断幺九"
@@ -226,7 +282,7 @@ export function RuleSettingsPanel({ rules, onChange, onBack }: RuleSettingsPanel
               <Segmented
                 label="AI 思考难度"
                 value={rules.aiDifficulty}
-                options={(['easy', 'normal', 'hard'] as const).map((v) => ({
+                options={(['easy', 'normal', 'hard', 'master'] as const).map((v) => ({
                   value: v,
                   label: AI_DIFFICULTY_LABELS[v],
                 }))}
