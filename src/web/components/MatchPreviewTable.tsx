@@ -1042,7 +1042,8 @@ export function MatchPreviewTable({
       for (const m of p.melds) {
         m.tiles.forEach((t, idx) => {
           // 他家暗杠不计入公开副露可见（自家暗杠自己知道，计入副露）
-          const isHiddenOtherAnkan = !p.isHuman && m.type === 'ankan' && (idx === 0 || idx === 3);
+          const isHiddenOtherAnkan =
+            p.seatIndex !== humanIndex && m.type === 'ankan' && (idx === 0 || idx === 3);
           if (!isHiddenOtherAnkan && t.kind === hoveredKind) {
             meldCount++;
           }

@@ -78,9 +78,10 @@ export default function App() {
     }
   };
 
-  // 进入联机大厅或联机牌桌时自动维护 WebSocket 连接
+  const needWs = screen === 'multiplayer' || screen === 'online_table';
+
+  // 进入联机大厅或联机牌桌时自动维护 WebSocket 连接（仅在 needWs 切换时建连/断开，避免进桌时误断开！）
   useEffect(() => {
-    const needWs = screen === 'multiplayer' || screen === 'online_table';
     if (!needWs) {
       if (wsRef.current) {
         wsRef.current.close();
@@ -162,7 +163,7 @@ export default function App() {
         wsRef.current = null;
       }
     };
-  }, [screen]);
+  }, [needWs]);
 
   const handleChangeNickname = (name: string) => {
     setMpNickname(name);

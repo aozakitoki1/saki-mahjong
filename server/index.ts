@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import { buildMultiplayerSeats, CHARACTER_MAP } from '../src/engine/characters';
 import {
@@ -535,6 +536,21 @@ function sanitizeCharacterId(id: string): CharacterId {
   return (id in CHARACTER_MAP ? id : 'saki') as CharacterId;
 }
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg']);
+const gzipCache = new Map<string, { mtimeMs: number; gz: Buffer; rawLen: number }>();
+
+function getGzippedBuffer(filePath: string): { gz: Buffer; rawLen: number } {
+  const stat = fs.statSync(filePath);
+  const cached = gzipCache.get(filePath);
+  if (cached && cached.mtimeMs === stat.mtimeMs) {
+    return { gz: cached.gz, rawLen: cached.rawLen };
+  }
+  const raw = fs.readFileSync(filePath);
+  const gz = zlib.gzipSync(raw, { level: 6 });
+  gzipCache.set(filePath, { mtimeMs: stat.mtimeMs, gz, rawLen: raw.length });
+  return { gz, rawLen: raw.length };
+}
+
 function serveStaticOrStatus(req: http.IncomingMessage, res: http.ServerResponse): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const pathname = url.pathname;
@@ -612,10 +628,31 @@ function serveStaticOrStatus(req: http.IncomingMessage, res: http.ServerResponse
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
   const isImmutableAsset =
     targetFile !== indexPath && relPath.startsWith('assets/') && !relPath.startsWith('assets/media/');
+  const cacheControl = isImmutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache';
+  const acceptEncoding = String(req.headers['accept-encoding'] ?? '');
 
+  if (COMPRESSIBLE_EXTS.has(ext) && acceptEncoding.includes('gzip')) {
+    const { gz } = getGzippedBuffer(targetFile);
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Encoding': 'gzip',
+      'Content-Length': String(gz.length),
+      Vary: 'Accept-Encoding',
+      'Cache-Control': cacheControl,
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(gz);
+    return;
+  }
+
+  const stat = fs.statSync(targetFile);
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Cache-Control': isImmutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Content-Length': String(stat.size),
+    'Cache-Control': cacheControl,
   });
 
   if (req.method === 'HEAD') {
