@@ -887,3 +887,115 @@ export function swapSafeTileToFront(
   }
   return false;
 }
+
+/**
+ * 高鸭稳乃【深山夺牌】：剩余牌山 <= 28 枚进入深山，从牌山深处反向检索和牌张 / 有效张换至牌山顶。
+ * 在有天江衣同桌的对局中（protectHaiteiBottom = true），严格不触碰最后 1 张海底牌！
+ */
+export function swapDeepMountainTileToFront(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+  protectHaiteiBottom: boolean,
+): boolean {
+  if (liveWall.length <= 1) return false;
+  const maxIdx = protectHaiteiBottom ? liveWall.length - 2 : liveWall.length - 1;
+  if (maxIdx < 1) return false;
+
+  const waits = getTenpaiWaits(hand, melds);
+  if (waits.length > 0) {
+    if (waits.includes(liveWall[0].kind)) return true;
+    for (let i = maxIdx; i >= 1; i--) {
+      if (waits.includes(liveWall[i].kind)) {
+        [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const baseShanten = calculateShanten(hand, melds);
+  if (calculateShanten([...hand, liveWall[0]], melds) < baseShanten) return true;
+  for (let i = maxIdx; i >= 1; i--) {
+    if (calculateShanten([...hand, liveWall[i]], melds) < baseShanten) {
+      [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 园城寺怜【二巡先 · 改写未来】：扫描牌山前方最多 6 枚牌，将最优和牌张或降向听最高牌效张锁定至下次摸牌位。
+ * 严格遵守 136 张牌守恒，并保留天江衣海底牌边界。
+ */
+export function applyTokiFutureRewriteDraw(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+  reserveBottom: boolean,
+): boolean {
+  if (liveWall.length <= 1) return false;
+  const limit = reserveBottom && liveWall.length > 1 ? liveWall.length - 1 : liveWall.length;
+  const scanLen = Math.min(6, limit);
+  if (scanLen <= 1) return false;
+
+  const waits = getTenpaiWaits(hand, melds);
+  if (waits.length > 0) {
+    for (let i = 0; i < scanLen; i++) {
+      if (waits.includes(liveWall[i].kind)) {
+        if (i !== 0) [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const baseShanten = calculateShanten(hand, melds);
+  let bestIdx = 0;
+  let bestShanten = Infinity;
+
+  for (let i = 0; i < scanLen; i++) {
+    const sh = calculateShanten([...hand, liveWall[i]], melds);
+    if (sh < bestShanten) {
+      bestShanten = sh;
+      bestIdx = i;
+    }
+  }
+
+  if (bestIdx !== 0 && bestShanten <= baseShanten) {
+    [liveWall[0], liveWall[bestIdx]] = [liveWall[bestIdx], liveWall[0]];
+    return true;
+  }
+  return bestShanten < baseShanten;
+}
+
+/** 清水谷龙华【羁绊共鸣（怜的视线）】触发判定 */
+export function evaluateRyuukaResonance(params: {
+  players: readonly { character: { id: CharacterId }; points: number }[];
+  seatIndex: number;
+  matchLength: RoomRules['matchLength'];
+  roundWind: 'east' | 'south' | 'west';
+  roundNumber: number;
+  rules: RoomRules;
+}): { active: boolean; reason: string } {
+  const { players, seatIndex, matchLength, roundWind, roundNumber, rules } = params;
+  if (!rules.enableSuperpowers || players[seatIndex]?.character.id !== 'ryuuka') {
+    return { active: false, reason: '' };
+  }
+  if (players.some((p, i) => i !== seatIndex && p.character.id === 'toki')) {
+    return { active: true, reason: '同桌园城寺怜 · 膝枕羁绊' };
+  }
+  if (
+    (matchLength === 'east' && roundWind === 'east' && roundNumber >= 3) ||
+    roundWind === 'south' ||
+    roundWind === 'west'
+  ) {
+    return { active: true, reason: '后半程王牌觉醒' };
+  }
+  const maxPts = Math.max(...players.map((p) => p.points));
+  if (maxPts - players[seatIndex].points >= 6000) {
+    return { active: true, reason: '落后逆转共鸣' };
+  }
+  return { active: false, reason: '' };
+}

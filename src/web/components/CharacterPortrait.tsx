@@ -65,6 +65,24 @@ const PORTRAIT_THEMES: Record<
     kanji: '玄',
     sub: 'ACHIGA · 09',
   },
+  shizuno: {
+    bg: 'linear-gradient(160deg, #ccfbf1 0%, #99f6e4 52%, #e0f2fe 100%)',
+    ribbon: '#0d9488',
+    kanji: '穩',
+    sub: 'ACHIGA · 10',
+  },
+  toki: {
+    bg: 'linear-gradient(160deg, #ede9fe 0%, #ddd6fe 52%, #f5f3ff 100%)',
+    ribbon: '#7c3aed',
+    kanji: '怜',
+    sub: 'SENRIYAMA · 11',
+  },
+  ryuuka: {
+    bg: 'linear-gradient(160deg, #fce7f3 0%, #fbcfe8 52%, #ffe4e6 100%)',
+    ribbon: '#db2777',
+    kanji: '華',
+    sub: 'SENRIYAMA · 12',
+  },
 };
 
 const EXTENSIONS = ['png', 'webp', 'jpg'] as const;

@@ -1,6 +1,7 @@
 import {
   analyzeNodokaDiscards,
   applySakiRinshanHook,
+  applyTokiFutureRewriteDraw,
   buildGoodShapeIishantenFromPool,
   buildGoodShapeRyanshantenFromPool,
   buildKuroDoraHandFromPool,
@@ -10,12 +11,14 @@ import {
   checkHisaBadWait,
   enforceHellIishantenDraw,
   enforceHellIishantenRinshan,
+  evaluateRyuukaResonance,
   getOpponentDangerKinds,
   isImmuneToOpponentAbilities,
   isTileDoraOrRed,
   isToukaWelcomeEligible,
   shouldActivateStillWater,
   suppressOpponentDraw,
+  swapDeepMountainTileToFront,
   swapEffectiveTileToFront,
   swapSafeTileToFront,
   swapWinningTileToFront,
@@ -85,6 +88,16 @@ export interface PlayerRoundState {
   mihokoRightEyeOpen: boolean;
   /** 松实玄【破碎的祝福】本局是否处于封印状态（切出表宝牌或赤宝牌后封印本局+接下来2小局） */
   kuroSealedThisRound: boolean;
+  /** 高鸭稳乃【深山夺牌】本局是否已触发过进入深山演出 */
+  shizunoDeepMountainAnnounced: boolean;
+  /** 园城寺怜【二巡先 · 改写未来】本小局主动技能是否已使用 */
+  tokiRewriteUsed: boolean;
+  /** 园城寺怜【二巡先 · 改写未来】已激活，将在下一次自己摸牌时从前方 6 枚锁定最优牌 */
+  tokiRewriteActive: boolean;
+  /** 清水谷龙华【羁绊共鸣（怜的视线）】本局是否已觉醒 */
+  ryuukaResonanceActive: boolean;
+  /** 清水谷龙华【羁绊共鸣】触发原因说明 */
+  ryuukaResonanceReason: string;
 }
 
 export interface ChiOption {
@@ -254,6 +267,44 @@ function shouldMihokoOpenRightEye(
     }
   }
   return false;
+}
+
+/** 高鸭稳乃进入深山状态判定（剩余牌山 <= 28 枚）：可挣脱【地狱一向听】并操控牌山深处 */
+export function isShizunoInDeepMountain(
+  characterId: PlayerRoundState['character']['id'],
+  liveWallLength: number,
+  rules: RoomRules,
+): boolean {
+  return rules.enableSuperpowers && characterId === 'shizuno' && liveWallLength <= 28;
+}
+
+/** 园城寺怜主动技能【二巡先 · 改写未来】（每小局限用 1 次，下一次自己摸牌从前 6 枚锁定最优张） */
+export function activateTokiFutureRewrite(state: MatchState, seatIndex: number): MatchState {
+  if (!state.rules.enableSuperpowers) return state;
+  if (state.phase !== 'awaiting_discard' || state.currentTurn !== seatIndex) return state;
+  const p = state.players[seatIndex];
+  if (p.character.id !== 'toki' || p.tokiRewriteUsed || state.liveWall.length < 2) {
+    return state;
+  }
+
+  const nextPlayers = [...state.players] as [
+    PlayerRoundState,
+    PlayerRoundState,
+    PlayerRoundState,
+    PlayerRoundState,
+  ];
+  nextPlayers[seatIndex] = {
+    ...p,
+    tokiRewriteUsed: true,
+    tokiRewriteActive: true,
+  };
+
+  return {
+    ...state,
+    players: nextPlayers,
+    lastAnnouncement: makeAnnouncement(seatIndex, '二巡先！'),
+    lastCutIn: makeCutIn(p, '二巡先 · 改写未来', '「二巡先……我看到了！这样就能改写未来！」'),
+  };
 }
 
 export function getActiveDoraIndicators(state: MatchState): TileInstance[] {
@@ -552,6 +603,11 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     momokoStealthTurns: 0,
     mihokoRightEyeOpen: false,
     kuroSealedThisRound: false,
+    shizunoDeepMountainAnnounced: false,
+    tokiRewriteUsed: false,
+    tokiRewriteActive: false,
+    ryuukaResonanceActive: false,
+    ryuukaResonanceReason: '',
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
   return dealRound({
@@ -742,28 +798,50 @@ export function dealRound(base: MatchState): MatchState {
     }
   }
 
-  const players = base.players.map((p, idx) => ({
-    ...p,
-    seatWind: getSeatWindFor(idx, base.dealerIndex),
-    hand: sortTiles(dealtHands[idx]),
-    drawnTile: null as TileInstance | null,
-    melds: [] as OpenMeld[],
-    discards: [] as DiscardEntry[],
-    isRiichi: false,
-    isDoubleRiichi: false,
-    ippatsuEligible: false,
-    tempFuriten: false,
-    riichiFuriten: false,
-    forbiddenDiscardKinds: [] as number[],
-    sakiTripletTriggers: 0,
-    sakiTripletCooldown: 0,
-    nodokaOptimalBonus: false,
-    hisaAdversityCharge: 0,
-    toukaWelcomeActive: false,
-    momokoStealthTurns: 0,
-    mihokoRightEyeOpen: false,
-    kuroSealedThisRound: p.character.id === 'kuro' ? kuroSealedThisRound : false,
-  })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
+  const players = base.players.map((p, idx) => {
+    const ryuukaRes = evaluateRyuukaResonance({
+      players: base.players,
+      seatIndex: idx,
+      matchLength: base.rules.matchLength,
+      roundWind: base.roundWind,
+      roundNumber: base.roundNumber,
+      rules: base.rules,
+    });
+    if (ryuukaRes.active && !openingCutIn) {
+      openingCutIn = makeCutIn(
+        p,
+        `羁绊共鸣 · ${ryuukaRes.reason}`,
+        '「怜在看着我呢……千里山的大将，绝对不会输！」',
+      );
+    }
+    return {
+      ...p,
+      seatWind: getSeatWindFor(idx, base.dealerIndex),
+      hand: sortTiles(dealtHands[idx]),
+      drawnTile: null as TileInstance | null,
+      melds: [] as OpenMeld[],
+      discards: [] as DiscardEntry[],
+      isRiichi: false,
+      isDoubleRiichi: false,
+      ippatsuEligible: false,
+      tempFuriten: false,
+      riichiFuriten: false,
+      forbiddenDiscardKinds: [] as number[],
+      sakiTripletTriggers: 0,
+      sakiTripletCooldown: 0,
+      nodokaOptimalBonus: false,
+      hisaAdversityCharge: 0,
+      toukaWelcomeActive: false,
+      momokoStealthTurns: 0,
+      mihokoRightEyeOpen: false,
+      kuroSealedThisRound: p.character.id === 'kuro' ? kuroSealedThisRound : false,
+      shizunoDeepMountainAnnounced: false,
+      tokiRewriteUsed: false,
+      tokiRewriteActive: false,
+      ryuukaResonanceActive: ryuukaRes.active,
+      ryuukaResonanceReason: ryuukaRes.reason,
+    };
+  }) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
   // 庄家若受【地狱一向听】压制，起手第 14 张摸牌同样不可门清直接听牌/和牌
   if (
@@ -1217,12 +1295,13 @@ function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
     }
   }
 
-  // 天江衣【地狱一向听】：若玩家仍是门前清（仅暗杠未副露），连暗杠岭上牌也不能直接进张听牌（原村和免疫）
+  // 天江衣【地狱一向听】：若玩家仍是门前清（仅暗杠未副露），连暗杠岭上牌也不能直接进张听牌（原村和免疫，深山稳乃可挣脱）
   if (
     state.rules.enableSuperpowers &&
     state.haiteiDomainOwner !== null &&
     state.haiteiDomainOwner !== seatIndex &&
     !isImmuneToOpponentAbilities(p.character.id, state.rules) &&
+    !isShizunoInDeepMountain(p.character.id, nextLiveWall.length, state.rules) &&
     isPlayerMenzen(p)
   ) {
     enforceHellIishantenRinshan(
@@ -1313,8 +1392,16 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
 
   if (state.rules.enableSuperpowers) {
     const waits = getTenpaiWaits(p.hand, p.melds);
+    const tableHasKoromo = nextPlayers.some((pl) => pl.character.id === 'koromo');
     const reserveBottom =
-      state.haiteiDomainOwner !== null && state.haiteiDomainOwner !== nextSeatIndex;
+      (state.haiteiDomainOwner !== null && state.haiteiDomainOwner !== nextSeatIndex) ||
+      (tableHasKoromo && p.character.id === 'shizuno');
+    const shizunoDeep = isShizunoInDeepMountain(p.character.id, nextWall.length, state.rules);
+
+    if (shizunoDeep && !p.shizunoDeepMountainAnnounced) {
+      p.shizunoDeepMountainAnnounced = true;
+      nextCutIn = makeCutIn(p, '深山夺牌', '「进入深山了——这里可是阿知贺的主场！」');
+    }
 
     let priorityHandled = false;
 
@@ -1358,12 +1445,13 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
       }
     }
 
-    // Priority 3B：天江衣【海底领域】压制其他三家和牌率（原村和绝对免疫！）
+    // Priority 3B：天江衣【海底领域】压制其他三家和牌率（原村和绝对免疫，高鸭稳乃进入深山后同样免疫！）
     if (
       !priorityHandled &&
       state.haiteiDomainOwner !== null &&
       state.haiteiDomainOwner !== nextSeatIndex &&
-      !isImmuneToOpponentAbilities(p.character.id, state.rules)
+      !isImmuneToOpponentAbilities(p.character.id, state.rules) &&
+      !shizunoDeep
     ) {
       if (Math.random() < 0.78) {
         suppressOpponentDraw(p.hand, p.melds, nextWall);
@@ -1484,12 +1572,58 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
       }
     }
 
-    // 终极防线：天江衣【地狱一向听】——海底领域期间，凡是仍处于门前清的受影响对手（原村和免疫），
+    // Priority 3J：园城寺怜【二巡先 · 改写未来】主动技已激活 -> 从前方 6 枚锁定最优牌
+    if (!priorityHandled && p.character.id === 'toki' && p.tokiRewriteActive) {
+      p.tokiRewriteActive = false;
+      if (applyTokiFutureRewriteDraw(p.hand, p.melds, nextWall, reserveBottom || tableHasKoromo)) {
+        priorityHandled = true;
+      }
+    }
+
+    // Priority 3K：高鸭稳乃【深山夺牌】&【山道加速】（天江衣在场时严格不触碰最后 1 张海底牌）
+    if (!priorityHandled && p.character.id === 'shizuno') {
+      if (shizunoDeep) {
+        const triggerProb = nextWall.length <= 24 ? (waits.length > 0 ? 0.58 : 0.68) : 0.48;
+        if (Math.random() < triggerProb) {
+          if (swapDeepMountainTileToFront(p.hand, p.melds, nextWall, tableHasKoromo)) {
+            priorityHandled = true;
+          }
+        }
+      } else if (nextWall.length <= 40 && waits.length === 0 && Math.random() < 0.35) {
+        if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+          priorityHandled = true;
+        }
+      }
+    }
+
+    // Priority 3L：清水谷龙华【王牌底力】&【羁绊共鸣】
+    if (!priorityHandled && p.character.id === 'ryuuka') {
+      if (p.ryuukaResonanceActive) {
+        if (waits.length > 0 && Math.random() < 0.55) {
+          if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
+        } else if (waits.length === 0 && Math.random() < 0.45) {
+          if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+            priorityHandled = true;
+          }
+        }
+      } else {
+        if (waits.length > 0 && Math.random() < 0.3) {
+          if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
+        } else if (waits.length === 0 && Math.random() < 0.28) {
+          if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+            priorityHandled = true;
+          }
+        }
+      }
+    }
+
+    // 终极防线：天江衣【地狱一向听】——海底领域期间，凡是仍处于门前清的受影响对手（原村和免疫，高鸭稳乃进入深山后挣脱），
     // 绝对无法通过摸牌进入听牌，会一直卡在一向听无法进张，必须通过吃/碰/明杠副露才能破局！
     if (
       state.haiteiDomainOwner !== null &&
       state.haiteiDomainOwner !== nextSeatIndex &&
       !isImmuneToOpponentAbilities(p.character.id, state.rules) &&
+      !shizunoDeep &&
       isPlayerMenzen(p)
     ) {
       enforceHellIishantenDraw(p.hand, p.melds, nextWall);
@@ -2061,6 +2195,7 @@ export type AiDecision =
   | { type: 'resolve_call' }
   | { type: 'tsumo'; seatIndex: number }
   | { type: 'self_kan'; seatIndex: number; optionId: string }
+  | { type: 'toki_rewrite'; seatIndex: number }
   | {
       type: 'discard';
       seatIndex: number;
@@ -2092,6 +2227,17 @@ export function decideAiAction(state: MatchState): AiDecision {
     (!p.isRiichi || (state.rules.enableSuperpowers && p.character.id === 'saki'))
   ) {
     return { type: 'self_kan', seatIndex, optionId: kanOpts[0].id };
+  }
+
+  // 2.5 园城寺怜 AI 在一向听或听牌时主动发动一次【二巡先 · 改写未来】
+  if (
+    state.rules.enableSuperpowers &&
+    p.character.id === 'toki' &&
+    !p.tokiRewriteUsed &&
+    state.liveWall.length >= 4 &&
+    calculateShanten(p.hand, p.melds) <= 1
+  ) {
+    return { type: 'toki_rewrite', seatIndex };
   }
 
   // 4. 已立直只能摸切

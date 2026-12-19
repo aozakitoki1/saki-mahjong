@@ -24,6 +24,7 @@ import {
 } from '../../engine/abilities';
 import { SEAT_WIND_LABELS } from '../../engine/characters';
 import {
+  activateTokiFutureRewrite,
   advanceToNextRound,
   calculateFinalStandings,
   canDeclareKyuushuKyuuhai,
@@ -640,6 +641,58 @@ export function MatchPreviewTable({
     humanIndex,
   ]);
 
+  /** 园城寺怜【一巡先】危张预警（不含隐身东横桃子，保留美穗子右眼的专属看破定位） */
+  const tokiDangerKinds = useMemo(() => {
+    if (!rules.enableSuperpowers || bottomPlayer.character.id !== 'toki') {
+      return new Set<number>();
+    }
+    const visibleOpps = match.players.filter(
+      (pl) => pl.seatIndex === humanIndex || pl.character.id !== 'momoko',
+    );
+    return getOpponentDangerKinds(visibleOpps, humanIndex);
+  }, [rules.enableSuperpowers, bottomPlayer.character.id, match.players, humanIndex]);
+
+  /** 园城寺怜【一巡先 / 二巡先】与觉醒清水谷龙华【羁绊共鸣】的下巡真实摸牌透视 */
+  const futureSightInfo = useMemo(() => {
+    if (!rules.enableSuperpowers) return null;
+    const isToki = bottomPlayer.character.id === 'toki';
+    const isRyuukaBond =
+      bottomPlayer.character.id === 'ryuuka' && bottomPlayer.ryuukaResonanceActive;
+    if (!isToki && !isRyuukaBond) return null;
+
+    const stepsUntilHuman =
+      match.currentTurn === humanIndex
+        ? 4
+        : (humanIndex - match.currentTurn + 4) % 4;
+    const nextIdx = stepsUntilHuman - 1;
+    const nextTile = match.liveWall[nextIdx] ?? null;
+    const secondTile =
+      isToki && bottomPlayer.tokiRewriteActive
+        ? (match.liveWall[nextIdx + 4] ?? null)
+        : null;
+    const shizunoDisturbing = match.players.some(
+      (pl) =>
+        pl.seatIndex !== humanIndex &&
+        pl.character.id === 'shizuno' &&
+        match.liveWall.length <= 28,
+    );
+    return {
+      isToki,
+      nextLabel: nextTile ? kindToLabel(nextTile.kind) : '牌山将尽',
+      secondLabel: secondTile ? kindToLabel(secondTile.kind) : null,
+      shizunoDisturbing,
+    };
+  }, [
+    rules.enableSuperpowers,
+    bottomPlayer.character.id,
+    bottomPlayer.ryuukaResonanceActive,
+    bottomPlayer.tokiRewriteActive,
+    match.currentTurn,
+    match.liveWall,
+    match.players,
+    humanIndex,
+  ]);
+
   const kuroHandDoraCount = useMemo(() => {
     if (!rules.enableSuperpowers || bottomPlayer.character.id !== 'kuro') return 0;
     const all = [
@@ -764,6 +817,10 @@ export function MatchPreviewTable({
       }
       if (decision.type === 'self_kan') {
         setMatch((prev) => executeSelfKan(prev, decision.seatIndex, decision.optionId));
+        return;
+      }
+      if (decision.type === 'toki_rewrite') {
+        setMatch((prev) => activateTokiFutureRewrite(prev, decision.seatIndex));
         return;
       }
       if (decision.type === 'discard') {
@@ -1561,6 +1618,40 @@ export function MatchPreviewTable({
                         : `龙王之爱生效中 · 手握 ${kuroHandDoraCount} 枚宝牌（切宝即封印2局）`}
                     </span>
                   )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'shizuno' && (
+                    <span
+                      className={`th-hint-pill ${
+                        match.liveWall.length <= 28 ? 'is-tenpai' : 'is-ability'
+                      }`}
+                    >
+                      {match.liveWall.length <= 24
+                        ? '山巅状态 · 深山夺牌全力爆发中'
+                        : match.liveWall.length <= 28
+                          ? '深山夺牌生效 · 已挣脱地狱一向听'
+                          : match.liveWall.length <= 40
+                            ? '山道加速中 · 余≤28枚进入深山'
+                            : '山道蓄力中 · 余≤40枚加速 / 余≤28枚入深山'}
+                    </span>
+                  )}
+                {!hoveredStats && futureSightInfo && (
+                  <span className="th-hint-pill is-ability">
+                    {futureSightInfo.isToki ? '一巡先' : '羁绊共鸣'} · 下巡将摸：
+                    <strong>{futureSightInfo.nextLabel}</strong>
+                    {futureSightInfo.secondLabel && ` → 再下巡：${futureSightInfo.secondLabel}`}
+                    {bottomPlayer.tokiRewriteActive && '（已锁定二巡先改写）'}
+                    {futureSightInfo.shizunoDisturbing && ' · 深山扰动'}
+                  </span>
+                )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'ryuuka' &&
+                  !bottomPlayer.ryuukaResonanceActive && (
+                    <span className="th-hint-pill is-ability">
+                      王牌底力生效中（后半程 / 落后≥6000 / 同桌园城寺怜觉醒羁绊共鸣）
+                    </span>
+                  )}
                 {riichiSelecting && !discardTenpaiPreview && (
                   <span className="th-hint-pill is-warn">请选择一张高亮牌打出以宣告立直</span>
                 )}
@@ -1601,6 +1692,23 @@ export function MatchPreviewTable({
                     </button>
                   ))}
 
+                {isHumanTurn &&
+                  !riichiSelecting &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'toki' &&
+                  !bottomPlayer.tokiRewriteUsed &&
+                  match.liveWall.length >= 2 && (
+                    <button
+                      type="button"
+                      className="th-call-btn is-skill"
+                      title="每小局限 1 次：透视未来二巡，并从前方 6 枚牌中锁定最优牌至下次摸牌"
+                      onClick={() =>
+                        setMatch((prev) => activateTokiFutureRewrite(prev, humanIndex))
+                      }
+                    >
+                      二巡先
+                    </button>
+                  )}
                 {humanCanKyuushu && !riichiSelecting && (
                   <button
                     type="button"
@@ -1753,6 +1861,7 @@ export function MatchPreviewTable({
                     !riichiSelecting &&
                     Boolean(nodokaAdvice?.bestDiscardIds.includes(tile.id));
                   const isMihokoDanger = mihokoDangerKinds.has(tile.kind);
+                  const isTokiDanger = tokiDangerKinds.has(tile.kind);
                   const isKuroKeepDora =
                     rules.enableSuperpowers &&
                     bottomPlayer.character.id === 'kuro' &&
@@ -1778,7 +1887,12 @@ export function MatchPreviewTable({
                     >
                       {isNodokaBest && <span className="th-nodoka-best-tag">最优</span>}
                       {isMihokoDanger && <span className="th-danger-tile-tag">危</span>}
-                      {!isMihokoDanger && isKuroKeepDora && (
+                      {!isMihokoDanger && isTokiDanger && (
+                        <span className="th-toki-danger-tag" title="一巡先预警：本巡切出可能放铳">
+                          预危
+                        </span>
+                      )}
+                      {!isMihokoDanger && !isTokiDanger && isKuroKeepDora && (
                         <span className="th-dora-keep-tag" title="切出将触发【破碎的祝福】封印 2 小局">
                           宝
                         </span>
@@ -1831,6 +1945,13 @@ export function MatchPreviewTable({
                         <span className="th-danger-tile-tag">危</span>
                       )}
                       {!mihokoDangerKinds.has(bottomPlayer.drawnTile.kind) &&
+                        tokiDangerKinds.has(bottomPlayer.drawnTile.kind) && (
+                          <span className="th-toki-danger-tag" title="一巡先预警：本巡切出可能放铳">
+                            预危
+                          </span>
+                        )}
+                      {!mihokoDangerKinds.has(bottomPlayer.drawnTile.kind) &&
+                        !tokiDangerKinds.has(bottomPlayer.drawnTile.kind) &&
                         rules.enableSuperpowers &&
                         bottomPlayer.character.id === 'kuro' &&
                         !bottomPlayer.kuroSealedThisRound &&
@@ -2166,6 +2287,32 @@ export function MatchPreviewTable({
                   target.kuroSealedThisRound
                     ? `破碎的祝福：封印中（含本局余 ${match.kuroSealNextRounds + 1} 小局）`
                     : '龙王之爱：生效中（摸牌持续吸宝，切宝牌即封印 2 小局）',
+                );
+              } else if (cid === 'shizuno') {
+                liveStatuses.push(
+                  match.liveWall.length <= 24
+                    ? '山巅状态：深山夺牌全力爆发中'
+                    : match.liveWall.length <= 28
+                      ? '深山夺牌：已进入深山（可挣脱地狱一向听，不动天江衣海底牌）'
+                      : match.liveWall.length <= 40
+                        ? '山道加速：中盘进张强化中'
+                        : '山道蓄力：余牌 ≤ 40 加速 / ≤ 28 进入深山',
+                );
+              } else if (cid === 'toki') {
+                liveStatuses.push('一巡先：常驻透视下巡真实摸牌与危张预警');
+                liveStatuses.push(
+                  target.tokiRewriteActive
+                    ? '二巡先 · 改写未来：已锁定下一次摸牌优化'
+                    : target.tokiRewriteUsed
+                      ? '二巡先 · 改写未来：本小局已使用'
+                      : '二巡先 · 改写未来：本小局可用（点击主动按钮发动）',
+                );
+              } else if (cid === 'ryuuka') {
+                liveStatuses.push('王牌底力：全程稳健进张与自摸加成');
+                liveStatuses.push(
+                  target.ryuukaResonanceActive
+                    ? `羁绊共鸣已觉醒（${target.ryuukaResonanceReason}）· 共享一巡先透视`
+                    : '羁绊共鸣：后半程 / 落后≥6000点 / 同桌园城寺怜自动觉醒',
                 );
               }
             }

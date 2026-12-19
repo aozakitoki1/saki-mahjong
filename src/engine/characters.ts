@@ -271,6 +271,102 @@ export const CHARACTERS: CharacterProfile[] = [
       },
     ],
   },
+  {
+    id: 'shizuno',
+    name: '高鸭稳乃',
+    rubyName: 'Takakamo Shizuno',
+    school: '阿知贺女子学院',
+    title: '山道之主',
+    archetype: '后盘爆发 · 深山夺牌',
+    quote: '「进入深山了——这里可是阿知贺的主场！」',
+    accentColor: '#14b8a6',
+    accentGlow: 'rgba(20, 184, 166, 0.36)',
+    badgeBg: 'rgba(13, 148, 136, 0.22)',
+    abilities: [
+      {
+        id: 'shizuno_mountain_run',
+        name: '山道加速',
+        triggerType: 'passive',
+        badgeText: '中后盘强化',
+        summary: '余牌 ≤ 40 枚开始加速进张，余牌 ≤ 24 枚进入山巅状态大幅提升有效张与自摸率。',
+        ruleDetail:
+          '越接近牌山深处越强：剩余 ≤ 40 枚获得有效进张加成，剩余 ≤ 24 枚时大幅提升摸入有效张与听牌后自摸概率。',
+      },
+      {
+        id: 'shizuno_deep_mountain',
+        name: '深山夺牌',
+        triggerType: 'conditional_form',
+        badgeText: '余≤28枚深山',
+        summary: '余牌 ≤ 28 枚进入深山操控牌山深处，可挣脱【地狱一向听】，但无法影响天江衣的海底牌。',
+        ruleDetail:
+          '进入深山后优先从牌山深处抓取好牌并挣脱天江衣【地狱一向听】与普通压制；在天江衣同桌对局中严格保留最后 1 张海底牌不被触碰。',
+      },
+    ],
+  },
+  {
+    id: 'toki',
+    name: '园城寺怜',
+    rubyName: 'Onjouji Toki',
+    school: '千里山女子高中',
+    title: '未来视少女',
+    archetype: '未来一巡 · 改写牌流',
+    quote: '「一巡之后……我看到了，下一张摸到的是那张牌。」',
+    accentColor: '#8b5cf6',
+    accentGlow: 'rgba(139, 92, 246, 0.36)',
+    badgeBg: 'rgba(124, 58, 237, 0.22)',
+    abilities: [
+      {
+        id: 'toki_one_turn_ahead',
+        name: '一巡先',
+        triggerType: 'passive',
+        badgeText: '未来透视',
+        summary: '实时透视自己下一巡将摸到的真实牌张，并预警本巡切出即放铳的危险牌。',
+        ruleDetail:
+          '玩家视角在底部状态条直接剧透下巡摸牌（严格读取真实牌山，不作弊）；若同桌高鸭稳乃进入深山，未来牌序可能产生扰动。',
+      },
+      {
+        id: 'toki_two_turns_ahead',
+        name: '二巡先 · 改写未来',
+        triggerType: 'active',
+        badgeText: '主动 · 每局1次',
+        summary: '每小局限主动发动 1 次：透视未来二巡，并从前方 6 枚牌中锁定最优牌至下次摸牌。',
+        ruleDetail:
+          '轮到自家出牌时可点击「二巡先」按钮发动：透视下两巡并锁定牌山前 6 枚中最利于和牌或降向听的牌，扭转死局。',
+      },
+    ],
+  },
+  {
+    id: 'ryuuka',
+    name: '清水谷龙华',
+    rubyName: 'Shimizudani Ryuuka',
+    school: '千里山女子高中',
+    title: '千里山大将',
+    archetype: '王牌底力 · 膝枕羁绊',
+    quote: '「怜在看着我呢……千里山的大将，绝对不会输！」',
+    accentColor: '#ec4899',
+    accentGlow: 'rgba(236, 72, 153, 0.36)',
+    badgeBg: 'rgba(219, 39, 119, 0.2)',
+    abilities: [
+      {
+        id: 'ryuuka_ace',
+        name: '王牌底力',
+        triggerType: 'passive',
+        badgeText: '正统稳健',
+        summary: '全程保持顺滑进张与稳定和牌率，无副作用的重装王牌打法。',
+        ruleDetail:
+          '未听牌时温和提升有效进张权重，听牌后稳定提升自摸率，下限极高。',
+      },
+      {
+        id: 'ryuuka_bond',
+        name: '羁绊共鸣',
+        triggerType: 'conditional_form',
+        badgeText: '后盘/落后/怜同桌',
+        summary: '后半程、落后≥6000点或与园城寺怜同桌时觉醒：共享一巡先透视并大幅提升自摸率。',
+        ruleDetail:
+          '东风战东3局起/半庄南场起、点数落后第1位≥6000点，或同桌存在园城寺怜时直接从东1局觉醒：获得下巡摸牌透视并大幅强化进张与自摸。',
+      },
+    ],
+  },
 ];
 
 export const CHARACTER_MAP: Record<CharacterId, CharacterProfile> = CHARACTERS.reduce(

@@ -472,6 +472,52 @@ export function playSuperpower(characterId?: string): void {
     return;
   }
 
+  if (characterId === 'shizuno') {
+    // 高鸭稳乃：深沉山林风势上扬三和弦
+    playTone(ctx, { freq: 196, endFreq: 293.66, type: 'sine', duration: 0.35, volume: 0.2, attack: 0.02 });
+    [392, 493.88, 587.33, 783.99].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'triangle',
+        startOffset: i * 0.052,
+        duration: 0.34,
+        volume: 0.13,
+        attack: 0.008,
+      });
+    });
+    return;
+  }
+
+  if (characterId === 'toki') {
+    // 园城寺怜：未来视钟摆空灵高音回响
+    [1318.5, 987.77, 1479.98, 1975.5].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'sine',
+        startOffset: i * 0.06,
+        duration: 0.42,
+        volume: 0.12,
+        attack: 0.01,
+      });
+    });
+    return;
+  }
+
+  if (characterId === 'ryuuka') {
+    // 清水谷龙华：千里山王牌温厚共鸣和弦
+    [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'sine',
+        startOffset: i * 0.048,
+        duration: 0.4,
+        volume: 0.13,
+        attack: 0.008,
+      });
+    });
+    return;
+  }
+
   // 宫永咲 / 片冈优希 / 原村和：清澈结晶光束琶音
   const notes =
     characterId === 'yuuki'
