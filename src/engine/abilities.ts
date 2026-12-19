@@ -729,3 +729,53 @@ export function suppressOpponentDraw(
   }
   return false;
 }
+
+/**
+ * 天江衣【地狱一向听】：海底领域期间，受影响且仍为门前清的对手无法通过摸牌进入听牌（或和牌），
+ * 会一直卡在一向听无法进张，必须通过吃/碰/明杠副露才能破局（原村和免疫）。
+ * 严格遵守 136 张牌守恒：仅将牌山顶会令其听牌的牌与牌山深处非听牌张互换。
+ */
+export function enforceHellIishantenDraw(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+): boolean {
+  if (liveWall.length <= 1) return false;
+  if (calculateShanten([...hand, liveWall[0]], melds) > 0) return false;
+
+  // 优先避开牌山末尾最后 1 张（留给天江衣的海底牌）
+  for (let i = liveWall.length - 2; i >= 1; i--) {
+    if (calculateShanten([...hand, liveWall[i]], melds) >= 1) {
+      [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+      return true;
+    }
+  }
+  // 兜底：若前面全是听牌张，再检查最后 1 张
+  const lastIdx = liveWall.length - 1;
+  if (lastIdx >= 1 && calculateShanten([...hand, liveWall[lastIdx]], melds) >= 1) {
+    [liveWall[0], liveWall[lastIdx]] = [liveWall[lastIdx], liveWall[0]];
+    return true;
+  }
+  return false;
+}
+
+/** 天江衣【地狱一向听】暗杠岭上拦截：门前清暗杠仍属门清，同样不能通过岭上牌进入听牌 */
+export function enforceHellIishantenRinshan(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  deadWall: TileInstance[],
+  liveWall: TileInstance[],
+  totalKans: number,
+): boolean {
+  const rinshan = deadWall[totalKans];
+  if (!rinshan || liveWall.length === 0) return false;
+  if (calculateShanten([...hand, rinshan], melds) > 0) return false;
+
+  for (let i = liveWall.length - 2; i >= 0; i--) {
+    if (calculateShanten([...hand, liveWall[i]], melds) >= 1) {
+      [deadWall[totalKans], liveWall[i]] = [liveWall[i], deadWall[totalKans]];
+      return true;
+    }
+  }
+  return false;
+}

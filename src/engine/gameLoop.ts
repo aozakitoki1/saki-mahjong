@@ -1,12 +1,13 @@
 import {
   analyzeNodokaDiscards,
   applySakiRinshanHook,
-  buildFourShantenHandFromPool,
   buildGoodShapeIishantenFromPool,
   buildGoodShapeRyanshantenFromPool,
   buildSakiTwoPairsHandFromPool,
   buildTenhouHandFromPool,
   checkHisaBadWait,
+  enforceHellIishantenDraw,
+  enforceHellIishantenRinshan,
   isImmuneToOpponentAbilities,
   isToukaWelcomeEligible,
   shouldActivateStillWater,
@@ -593,36 +594,25 @@ export function dealRound(base: MatchState): MatchState {
     const p = base.players[seatIdx];
 
     if (base.rules.enableSuperpowers) {
-      // 【魔王的威压】最高发牌覆盖优先级：海底领域开启时，除天江衣与原村和（免疫）外，无视一切其他角色起手能力强制压为 4 向听！
-      if (
-        haiteiDomainOwner !== null &&
-        seatIdx !== haiteiDomainOwner &&
-        !isImmuneToOpponentAbilities(p.character.id, base.rules)
-      ) {
-        const crushedHand = buildFourShantenHandFromPool(pool);
-        if (crushedHand) {
-          dealtHands[seatIdx] = crushedHand;
-          continue;
-        }
-      }
-
-      // 天江衣【海底领域 + 魔王的威压】：东 4 / 南 4（含连庄）自动发动，起手必定两向听好形
+      // 天江衣【海底领域 + 地狱一向听】：东 4 / 南 4（含连庄）自动发动，起手必定两向听好形
       if (haiteiDomainOwner === seatIdx) {
         const koromoHand = buildGoodShapeRyanshantenFromPool(pool);
         if (koromoHand) {
           dealtHands[seatIdx] = koromoHand;
           openingCutIn = makeCutIn(
             p,
-            '海底领域 · 魔王的威压',
-            `「${base.roundWind === 'east' ? '东' : '南'}4局满月升起……感受魔王的威压吧！」`,
+            '海底领域 · 地狱一向听',
+            `「${base.roundWind === 'east' ? '东' : '南'}4局满月升起……不副露的话，就永远卡在一向听吧！」`,
           );
           continue;
         }
       }
 
-      // 片冈优希：东场起手必好形一向听，庄家 4% 概率天和
+      // 片冈优希：东场起手必好形一向听，庄家 4% 概率天和（地狱一向听期间不直接起手天和）
       if (p.character.id === 'yuuki' && base.roundWind === 'east') {
-        if (seatIdx === base.dealerIndex && Math.random() < 0.04) {
+        const blockedByHell =
+          haiteiDomainOwner !== null && seatIdx !== haiteiDomainOwner;
+        if (!blockedByHell && seatIdx === base.dealerIndex && Math.random() < 0.04) {
           const tenhou = buildTenhouHandFromPool(pool);
           if (tenhou) {
             dealtHands[seatIdx] = tenhou.hand13;
@@ -664,6 +654,32 @@ export function dealRound(base: MatchState): MatchState {
     dealtHands[seatIdx] = pool.splice(0, 13);
   }
 
+  // 【地狱一向听】起手保护：受影响对手若随机起手恰好 0 向听，与牌山换 1 张保证起手 >= 1 向听
+  if (haiteiDomainOwner !== null) {
+    for (let i = 0; i < 4; i++) {
+      if (
+        i === haiteiDomainOwner ||
+        isImmuneToOpponentAbilities(base.players[i].character.id, base.rules)
+      ) {
+        continue;
+      }
+      if (calculateShanten(dealtHands[i], []) <= 0) {
+        outer: for (let hi = 0; hi < dealtHands[i].length; hi++) {
+          for (let pi = 0; pi < pool.length; pi++) {
+            const tmp = [...dealtHands[i]];
+            tmp[hi] = pool[pi];
+            if (calculateShanten(tmp, []) >= 1) {
+              const swapped = dealtHands[i][hi];
+              dealtHands[i][hi] = pool[pi];
+              pool[pi] = swapped;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+  }
+
   const players = base.players.map((p, idx) => ({
     ...p,
     seatWind: getSeatWindFor(idx, base.dealerIndex),
@@ -683,6 +699,16 @@ export function dealRound(base: MatchState): MatchState {
     hisaAdversityCharge: 0,
     toukaWelcomeActive: false,
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
+
+  // 庄家若受【地狱一向听】压制，起手第 14 张摸牌同样不可门清直接听牌/和牌
+  if (
+    haiteiDomainOwner !== null &&
+    base.dealerIndex !== haiteiDomainOwner &&
+    !isImmuneToOpponentAbilities(players[base.dealerIndex].character.id, base.rules) &&
+    !preDrawnForDealer
+  ) {
+    enforceHellIishantenDraw(players[base.dealerIndex].hand, [], pool);
+  }
 
   const firstDraw = preDrawnForDealer ?? pool.shift() ?? null;
   players[base.dealerIndex] = {
@@ -1049,6 +1075,23 @@ function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
     }
   }
 
+  // 天江衣【地狱一向听】：若玩家仍是门前清（仅暗杠未副露），连暗杠岭上牌也不能直接进张听牌（原村和免疫）
+  if (
+    state.rules.enableSuperpowers &&
+    state.haiteiDomainOwner !== null &&
+    state.haiteiDomainOwner !== seatIndex &&
+    !isImmuneToOpponentAbilities(p.character.id, state.rules) &&
+    isPlayerMenzen(p)
+  ) {
+    enforceHellIishantenRinshan(
+      p.hand,
+      p.melds,
+      nextDeadWall,
+      nextLiveWall,
+      state.totalKans,
+    );
+  }
+
   const rinshanTile = nextDeadWall[state.totalKans];
   if (!rinshanTile) {
     return finishWithExhaustiveDraw(state);
@@ -1233,6 +1276,17 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
       if (Math.random() < 0.62) {
         swapEffectiveTileToFront(p.hand, p.melds, nextWall, false);
       }
+    }
+
+    // 终极防线：天江衣【地狱一向听】——海底领域期间，凡是仍处于门前清的受影响对手（原村和免疫），
+    // 绝对无法通过摸牌进入听牌，会一直卡在一向听无法进张，必须通过吃/碰/明杠副露才能破局！
+    if (
+      state.haiteiDomainOwner !== null &&
+      state.haiteiDomainOwner !== nextSeatIndex &&
+      !isImmuneToOpponentAbilities(p.character.id, state.rules) &&
+      isPlayerMenzen(p)
+    ) {
+      enforceHellIishantenDraw(p.hand, p.melds, nextWall);
     }
   }
 

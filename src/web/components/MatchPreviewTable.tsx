@@ -15,6 +15,7 @@ import {
   analyzeNodokaDiscards,
   checkHisaBadWait,
   evaluateHandAura,
+  isImmuneToOpponentAbilities,
   type SuperpowerCutIn,
 } from '../../engine/abilities';
 import { SEAT_WIND_LABELS } from '../../engine/characters';
@@ -45,7 +46,7 @@ import {
   type MatchState,
   type PlayerRoundState,
 } from '../../engine/gameLoop';
-import { getTenpaiWaits, type OpenMeld } from '../../engine/handEval';
+import { calculateShanten, getTenpaiWaits, type OpenMeld } from '../../engine/handEval';
 import { MATCH_LENGTH_LABELS } from '../../engine/rules';
 import { kindToLabel } from '../../engine/tiles';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../../engine/types';
@@ -578,7 +579,26 @@ export function MatchPreviewTable({
     visibleCounts,
   ]);
 
-  /** 竹井久【恶听】实时检测 */
+  const humanUnderHellIishanten = useMemo(() => {
+    if (
+      !rules.enableSuperpowers ||
+      match.haiteiDomainOwner === null ||
+      match.haiteiDomainOwner === humanIndex ||
+      isImmuneToOpponentAbilities(bottomPlayer.character.id, rules)
+    ) {
+      return false;
+    }
+    const isMenzen = bottomPlayer.melds.every((m) => !m.isOpen);
+    if (!isMenzen) return false;
+    return calculateShanten(bottomPlayer.hand, bottomPlayer.melds) <= 1;
+  }, [
+    rules,
+    match.haiteiDomainOwner,
+    humanIndex,
+    bottomPlayer.character.id,
+    bottomPlayer.melds,
+    bottomPlayer.hand,
+  ]);
   const hisaBadWaitInfo = useMemo(() => {
     if (
       !rules.enableSuperpowers ||
@@ -925,7 +945,7 @@ export function MatchPreviewTable({
             <div className="th-field-status-bar">
               {match.haiteiDomainOwner !== null && (
                 <span className="th-field-pill is-domain">
-                  <Sparkles size={13} /> 海底领域 · 魔王的威压（三家4向听起手且受压·原村和免疫）
+                  <Sparkles size={13} /> 海底领域 · 地狱一向听（门清无法摸牌听牌，须副露破局·原村和免疫）
                 </span>
               )}
               {match.stillWaterOwner !== null && (
@@ -1328,6 +1348,11 @@ export function MatchPreviewTable({
                     {discardTenpaiPreview.isBadWait && (
                       <em className="th-badwait-mini">恶听!</em>
                     )}
+                  </span>
+                )}
+                {humanUnderHellIishanten && !hoveredStats && !discardTenpaiPreview && (
+                  <span className="th-hint-pill is-warn">
+                    受【地狱一向听】压制：门清无法摸牌听牌，请吃/碰副露破局
                   </span>
                 )}
                 {hoveredStats && (
