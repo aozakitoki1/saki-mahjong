@@ -7,6 +7,7 @@ import {
 } from '../engine/characters';
 import type { MatchState } from '../engine/gameLoop';
 import type {
+  ActiveEmoteBubble,
   AiPullingBroadcast,
   ClientMessage,
   GameActionPayload,
@@ -23,6 +24,51 @@ import { RuleSettingsPanel } from './components/RuleSettingsPanel';
 import { playUiClick, unlockAudio } from './sound';
 
 type Screen = 'lobby' | 'rules' | 'characters' | 'table' | 'multiplayer' | 'online_table';
+
+const RECONNECT_STORAGE_KEY = 'saki_mahjong_reconnect';
+
+function getOrCreateReconnectToken(): string {
+  try {
+    const raw = window.sessionStorage.getItem(RECONNECT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { token?: string };
+      if (parsed.token) return parsed.token;
+    }
+  } catch {
+    // ignore
+  }
+  return `rt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function saveReconnectState(roomCode: string, token: string): void {
+  try {
+    window.sessionStorage.setItem(RECONNECT_STORAGE_KEY, JSON.stringify({ roomCode, token }));
+  } catch {
+    // ignore
+  }
+}
+
+function clearReconnectState(): void {
+  try {
+    window.sessionStorage.removeItem(RECONNECT_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function loadReconnectState(): { roomCode: string; token: string } | null {
+  try {
+    const raw = window.sessionStorage.getItem(RECONNECT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { roomCode?: string; token?: string };
+    if (parsed.roomCode && parsed.token) {
+      return { roomCode: parsed.roomCode, token: parsed.token };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 function readInitialInviteCode(): string {
   try {
@@ -70,6 +116,9 @@ export default function App() {
     viewerSeatIndex: number;
     aiPulling: AiPullingBroadcast | null;
   } | null>(null);
+  const [activeEmotes, setActiveEmotes] = useState<Partial<Record<number, ActiveEmoteBubble>>>({});
+  const emoteTimersRef = useRef<Partial<Record<number, number>>>({});
+  const reconnectTokenRef = useRef<string>(getOrCreateReconnectToken());
 
   const sendWs = (msg: ClientMessage) => {
     const ws = wsRef.current;
@@ -115,6 +164,17 @@ export default function App() {
         setWsConnected(true);
         setWsSlowConnect(false);
         setMpError(null);
+        // 若刷新前已在房间/对局中，自动凭令牌重连回到原座位
+        const saved = loadReconnectState();
+        if (saved) {
+          ws.send(
+            JSON.stringify({
+              type: 'rejoin_room',
+              roomCode: saved.roomCode,
+              reconnectToken: saved.token,
+            }),
+          );
+        }
       };
 
       ws.onmessage = (ev) => {
@@ -126,7 +186,10 @@ export default function App() {
           } else if (msg.type === 'room_state') {
             setMpRoom(msg.room);
             setMpError(null);
-            if (!msg.room) {
+            if (msg.room) {
+              saveReconnectState(msg.room.roomCode, reconnectTokenRef.current);
+            } else {
+              clearReconnectState();
               setOnlineMatch(null);
             }
           } else if (msg.type === 'match_state') {
@@ -136,6 +199,25 @@ export default function App() {
               aiPulling: msg.aiPulling,
             });
             setScreen('online_table');
+          } else if (msg.type === 'emote') {
+            const bubble: ActiveEmoteBubble = {
+              seatIndex: msg.seatIndex,
+              emoteId: msg.emoteId,
+              label: msg.label,
+              emoji: msg.emoji,
+              ts: msg.ts,
+            };
+            setActiveEmotes((prev) => ({ ...prev, [msg.seatIndex]: bubble }));
+            const prevTimer = emoteTimersRef.current[msg.seatIndex];
+            if (prevTimer) window.clearTimeout(prevTimer);
+            emoteTimersRef.current[msg.seatIndex] = window.setTimeout(() => {
+              setActiveEmotes((prev) => {
+                if (prev[msg.seatIndex]?.ts !== msg.ts) return prev;
+                const next = { ...prev };
+                delete next[msg.seatIndex];
+                return next;
+              });
+            }, 2600);
           } else if (msg.type === 'error') {
             setMpError(msg.message);
           }
@@ -175,9 +257,11 @@ export default function App() {
   };
 
   const handleExitOnlineToLobby = () => {
+    clearReconnectState();
     sendWs({ type: 'leave_room' });
     setMpRoom(null);
     setOnlineMatch(null);
+    setActiveEmotes({});
     setScreen('lobby');
   };
 
@@ -227,7 +311,9 @@ export default function App() {
           isHost: mpClientId === mpRoom.hostClientId,
           match: onlineMatch.match,
           aiPulling: onlineMatch.aiPulling,
+          activeEmotes,
           onAction: (action: GameActionPayload) => sendWs({ type: 'game_action', action }),
+          onSendEmote: (emoteId: string) => sendWs({ type: 'send_emote', emoteId }),
         }}
         onRerollAi={() => {}}
         onChangeCharacter={() => {}}
@@ -368,6 +454,7 @@ export default function App() {
               nickname: mpNickname,
               characterId: selectedChar,
               rules,
+              reconnectToken: reconnectTokenRef.current,
             });
           }}
           onJoinRoom={(code) => {
@@ -378,7 +465,12 @@ export default function App() {
               roomCode: code,
               nickname: mpNickname,
               characterId: selectedChar,
+              reconnectToken: reconnectTokenRef.current,
             });
+          }}
+          onUpdateRules={(nextRules) => {
+            setRules(nextRules);
+            sendWs({ type: 'update_rules', rules: nextRules });
           }}
           onUpdateCharacter={(charId) => {
             handleSelectChar(charId);
@@ -390,6 +482,7 @@ export default function App() {
             sendWs({ type: 'start_match' });
           }}
           onLeaveRoom={() => {
+            clearReconnectState();
             sendWs({ type: 'leave_room' });
             setMpRoom(null);
           }}

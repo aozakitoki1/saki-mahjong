@@ -56,9 +56,12 @@ import {
 import { calculateShanten, getTenpaiWaits, type OpenMeld } from '../../engine/handEval';
 import { MATCH_LENGTH_LABELS } from '../../engine/rules';
 import { kindToLabel } from '../../engine/tiles';
-import type {
-  AiPullingBroadcast,
-  GameActionPayload,
+import { Smile } from 'lucide-react';
+import {
+  MATCH_EMOTES,
+  type ActiveEmoteBubble,
+  type AiPullingBroadcast,
+  type GameActionPayload,
 } from '../../engine/multiplayerTypes';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../../engine/types';
 import { CharacterPortrait } from './CharacterPortrait';
@@ -86,7 +89,9 @@ export interface OnlineSessionConfig {
   isHost: boolean;
   match: MatchState;
   aiPulling: AiPullingBroadcast | null;
+  activeEmotes?: Partial<Record<number, ActiveEmoteBubble>>;
   onAction: (action: GameActionPayload) => void;
+  onSendEmote?: (emoteId: string) => void;
 }
 
 interface MatchPreviewTableProps {
@@ -186,6 +191,21 @@ export function MatchPreviewTable({
   const [localMatch, setLocalMatch] = useState<MatchState>(() => createNewMatch(seats, rules));
   const match = onlineSession ? onlineSession.match : localMatch;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [emoteOpen, setEmoteOpen] = useState(false);
+  /** 固定逻辑舞台 1440x760：中间 1120px 为完整牌桌，左右各 160px 独立头像通道，任何缩放下永不遮挡牌山与文字 */
+  const [stageScale, setStageScale] = useState<number>(() => {
+    if (typeof window === 'undefined') return 1;
+    return Math.min(window.innerWidth / 1440, window.innerHeight / 760);
+  });
+
+  useEffect(() => {
+    const updateScale = () => {
+      setStageScale(Math.min(window.innerWidth / 1440, window.innerHeight / 760));
+    };
+    updateScale();
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, []);
   const [riichiSelecting, setRiichiSelecting] = useState(false);
   const [chiPicking, setChiPicking] = useState(false);
   /** 联机模式下记录本鸣牌窗口是否已提交响应，避免等待其他真人时重复点击 */
@@ -1073,7 +1093,11 @@ export function MatchPreviewTable({
     };
   }, [hoveredKind, match.players, activeDoras, bottomPlayer.hand, bottomPlayer.drawnTile]);
 
-  const renderPortraitPane = (player: PlayerRoundState, seatTag: string) => {
+  const renderPortraitPane = (
+    player: PlayerRoundState,
+    seatTag: string,
+    corner: 'top' | 'left' | 'right' | 'bottom',
+  ) => {
     const isTurn =
       match.phase === 'awaiting_discard' && match.currentTurn === player.seatIndex;
     const shout =
@@ -1092,15 +1116,18 @@ export function MatchPreviewTable({
             doraKinds: activeDoraKinds,
           })
         : null;
+    const emote = onlineSession?.activeEmotes?.[player.seatIndex];
 
     return (
       <div
         role="button"
         tabIndex={0}
-        title="点击查看该角色详细技能与本局实时状态"
-        className={`ba-table-portrait-slot is-clickable ${isSelfSeat ? 'is-self' : ''} ${
-          isTurn ? 'is-active-seat' : ''
-        } ${aura && aura.level !== 'none' ? `aura-${aura.level}` : ''}`}
+        title={`${seatTag} · ${player.character.name}（点击查看完整立绘与技能）`}
+        className={`ba-table-portrait-slot ba-corner-card ba-corner-${corner} is-clickable ${
+          isSelfSeat ? 'is-self' : ''
+        } ${isTurn ? 'is-active-seat' : ''} ${
+          aura && aura.level !== 'none' ? `aura-${aura.level}` : ''
+        }`}
         onClick={() => {
           playUiClick();
           setInspectedSeat(player.seatIndex);
@@ -1113,40 +1140,49 @@ export function MatchPreviewTable({
           }
         }}
       >
-        <CharacterPortrait
-          character={player.character}
-          customUrl={customPortraits[player.character.id]}
-          variant="panel"
-        />
-        <div className="ba-slot-wind-badge">
-          <span>{SEAT_WIND_LABELS[player.seatWind]}</span>
-          <small>{seatTag}</small>
+        <div className="ba-corner-avatar">
+          <CharacterPortrait
+            character={player.character}
+            customUrl={customPortraits[player.character.id]}
+            variant="card"
+          />
         </div>
-        {player.isRiichi && (
-          <div className="ba-slot-riichi-tag">
-            {player.isDoubleRiichi ? '双立直' : '立直'}
+
+        <div className="ba-corner-info">
+          <div className="ba-corner-name-row">
+            <strong>{player.character.name}</strong>
           </div>
-        )}
-        {aura && aura.level !== 'none' && (
-          <div className={`ba-aura-badge aura-${aura.level}`} title={`预估约 ${aura.estimatedHan} 番`}>
-            {aura.label}
-          </div>
-        )}
-        {shout && <div className="ba-call-shout-pill">{shout}</div>}
-        <div className="ba-slot-nameplate">
-          <div className="ba-slot-name-row">
-            <strong>
-              {player.character.name}
-              {onlineSession && player.isHuman && !isSelfSeat ? ` · ${player.displayName}` : ''}
-            </strong>
-            <span className="ba-slot-role">
-              {isSelfSeat ? '玩家' : player.isHuman ? '真人' : 'AI'}
-            </span>
-          </div>
-          <div className="ba-slot-skill-line">
-            {player.character.abilities.map((ab) => ab.name).join(' · ')}
+          <div className="ba-corner-meta-row">
+            <span className="ba-corner-wind-inline">{SEAT_WIND_LABELS[player.seatWind]}</span>
+            <span className="ba-corner-pts">{player.points.toLocaleString()}</span>
           </div>
         </div>
+
+        {(player.isRiichi || (aura && aura.level !== 'none')) && (
+          <div className="ba-corner-badges">
+            {player.isRiichi && (
+              <span className="ba-corner-riichi-tag">
+                {player.isDoubleRiichi ? '双立直' : '立直'}
+              </span>
+            )}
+            {aura && aura.level !== 'none' && (
+              <span
+                className={`ba-corner-aura-badge aura-${aura.level}`}
+                title={`预估约 ${aura.estimatedHan} 番`}
+              >
+                {aura.label}
+              </span>
+            )}
+          </div>
+        )}
+
+        {shout && <div className="ba-call-shout-pill ba-corner-shout">{shout}</div>}
+        {emote && (
+          <div key={emote.ts} className="ba-emote-bubble ba-corner-emote" role="status">
+            <span>{emote.emoji}</span>
+            <span>{emote.label}</span>
+          </div>
+        )}
       </div>
     );
   };
@@ -1212,15 +1248,19 @@ export function MatchPreviewTable({
   );
 
   return (
-    <div className="ba-table-viewport">
-      {/* 左栏：对家（上） + 上家（下） */}
-      <aside className="ba-side-portraits">
-        {renderPortraitPane(topPlayer, '对家')}
-        {renderPortraitPane(leftPlayer, '上家')}
-      </aside>
+    <div className="ba-table-viewport is-compact-table">
+      <div
+        className="ba-table-stage-scaler"
+        style={{ transform: `scale(${stageScale})` }}
+      >
+        {/* 雀魂/天凤式紧凑角标头像卡（锁定在 1280x760 固定舞台内，不受缩放变形） */}
+        {renderPortraitPane(topPlayer, '对家', 'top')}
+        {renderPortraitPane(leftPlayer, '上家', 'left')}
+        {renderPortraitPane(rightPlayer, '下家', 'right')}
+        {renderPortraitPane(bottomPlayer, '自家', 'bottom')}
 
-      {/* 中间：天凤经典蓝桌（完整接入 M3 六角色超能力与领域氛围） */}
-      <main className="ba-table-center-stage">
+        {/* 中间：深青蓝呢绒桌 + 暖金中心盘 */}
+        <main className="ba-table-center-stage">
         <div
           className={`th-table-board ${
             match.haiteiDomainOwner !== null ? 'is-haitei-domain' : ''
@@ -1288,17 +1328,56 @@ export function MatchPreviewTable({
             </div>
           </div>
 
-          {/* 右上角：极简菜单图标 */}
+          {/* 右上角：快捷表情（联机）+ 极简菜单图标 */}
           <div className="ba-table-menu-anchor">
-            <button
-              type="button"
-              className="ba-icon-square-btn"
-              aria-label="对局菜单"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              {menuOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
+            <div className="ba-table-top-actions">
+              {onlineSession?.onSendEmote && (
+                <button
+                  type="button"
+                  className="ba-icon-square-btn"
+                  aria-label="发送快捷表情"
+                  aria-expanded={emoteOpen}
+                  onClick={() => {
+                    setEmoteOpen((v) => !v);
+                    setMenuOpen(false);
+                  }}
+                >
+                  <Smile size={18} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="ba-icon-square-btn"
+                aria-label="对局菜单"
+                aria-expanded={menuOpen}
+                onClick={() => {
+                  setMenuOpen((v) => !v);
+                  setEmoteOpen(false);
+                }}
+              >
+                {menuOpen ? <X size={18} /> : <Menu size={18} />}
+              </button>
+            </div>
+
+            {emoteOpen && onlineSession?.onSendEmote && (
+              <div className="ba-emote-popover" role="menu" aria-label="快捷互动表情">
+                {MATCH_EMOTES.map((em) => (
+                  <button
+                    key={em.id}
+                    type="button"
+                    className="ba-emote-chip-btn"
+                    onClick={() => {
+                      playUiClick();
+                      onlineSession.onSendEmote?.(em.id);
+                      setEmoteOpen(false);
+                    }}
+                  >
+                    <span>{em.emoji}</span>
+                    <span>{em.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {menuOpen && (
               <div className="ba-floating-menu" role="menu">
@@ -2521,63 +2600,70 @@ export function MatchPreviewTable({
                   className="th-result-card th-skill-modal"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <header className="th-skill-modal-head">
-                    <div className="th-skill-modal-thumb">
+                  <div className="th-skill-modal-layout">
+                    {/* 左侧：独立完整大立绘展示框（后续放入完整立绘自动铺满不变形） */}
+                    <div className="th-skill-modal-portrait">
                       <CharacterPortrait
                         character={target.character}
                         customUrl={customPortraits[cid]}
-                        variant="card"
+                        variant="hero"
                       />
                     </div>
-                    <div className="th-skill-modal-meta">
-                      <div className="th-skill-modal-chips">
-                        <span className="ba-school-chip">{target.character.school}</span>
-                        <span className="th-skill-wind-chip">
-                          {SEAT_WIND_LABELS[target.seatWind]}家 · {target.points.toLocaleString()} 点
-                        </span>
-                        {target.isRiichi && (
-                          <span className="th-skill-riichi-chip">
-                            {target.isDoubleRiichi ? '双立直' : '立直中'}
-                          </span>
-                        )}
-                      </div>
-                      <h3>
-                        {target.character.name} {target.isHuman ? '（你）' : '（AI）'}
-                      </h3>
-                      <p>{target.character.quote}</p>
-                    </div>
-                    <button
-                      type="button"
-                      className="th-skill-close-btn"
-                      aria-label="关闭技能面板"
-                      onClick={() => setInspectedSeat(null)}
-                    >
-                      <X size={18} />
-                    </button>
-                  </header>
 
-                  <div className="th-skill-live-box">
-                    <span className="th-skill-live-label">
-                      <Zap size={14} /> 本局实时状态
-                    </span>
-                    <div className="th-skill-live-pills">
-                      {liveStatuses.map((s, idx) => (
-                        <span key={idx}>{s}</span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="th-skill-ability-list">
-                    {target.character.abilities.map((ab) => (
-                      <div key={ab.id} className="th-skill-ability-card">
-                        <div className="ba-ability-item-top">
-                          <strong>【{ab.name}】</strong>
-                          <span className="ba-ability-badge">{ab.badgeText}</span>
+                    {/* 右侧：角色信息、本局实时状态与完整技能说明 */}
+                    <div className="th-skill-modal-body">
+                      <header className="th-skill-modal-head">
+                        <div className="th-skill-modal-meta">
+                          <div className="th-skill-modal-chips">
+                            <span className="ba-school-chip">{target.character.school}</span>
+                            <span className="th-skill-wind-chip">
+                              {SEAT_WIND_LABELS[target.seatWind]}家 · {target.points.toLocaleString()} 点
+                            </span>
+                            {target.isRiichi && (
+                              <span className="th-skill-riichi-chip">
+                                {target.isDoubleRiichi ? '双立直' : '立直中'}
+                              </span>
+                            )}
+                          </div>
+                          <h3>
+                            {target.character.name} {target.isHuman ? '（你）' : '（AI）'}
+                          </h3>
+                          <p>{target.character.quote}</p>
                         </div>
-                        <p className="ba-ability-summary">{ab.summary}</p>
-                        <p className="ba-ability-rule">{ab.ruleDetail}</p>
+                        <button
+                          type="button"
+                          className="th-skill-close-btn"
+                          aria-label="关闭技能面板"
+                          onClick={() => setInspectedSeat(null)}
+                        >
+                          <X size={18} />
+                        </button>
+                      </header>
+
+                      <div className="th-skill-live-box">
+                        <span className="th-skill-live-label">
+                          <Zap size={14} /> 本局实时状态
+                        </span>
+                        <div className="th-skill-live-pills">
+                          {liveStatuses.map((s, idx) => (
+                            <span key={idx}>{s}</span>
+                          ))}
+                        </div>
                       </div>
-                    ))}
+
+                      <div className="th-skill-ability-list">
+                        {target.character.abilities.map((ab) => (
+                          <div key={ab.id} className="th-skill-ability-card">
+                            <div className="ba-ability-item-top">
+                              <strong>【{ab.name}】</strong>
+                              <span className="ba-ability-badge">{ab.badgeText}</span>
+                            </div>
+                            <p className="ba-ability-summary">{ab.summary}</p>
+                            <p className="ba-ability-rule">{ab.ruleDetail}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2639,12 +2725,7 @@ export function MatchPreviewTable({
           )}
         </div>
       </main>
-
-      {/* 右栏：下家（上） + 自家（下） */}
-      <aside className="ba-side-portraits">
-        {renderPortraitPane(rightPlayer, '下家')}
-        {renderPortraitPane(bottomPlayer, '自家')}
-      </aside>
+      </div>
     </div>
   );
 }

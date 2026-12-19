@@ -38,18 +38,48 @@ export type GameActionPayload =
   | { kind: 'next_round' }
   | { kind: 'rematch' };
 
+export const MATCH_EMOTES = [
+  { id: 'nice', emoji: '✨', label: '好牌！' },
+  { id: 'rinshan', emoji: '🌸', label: '岭上开花！' },
+  { id: 'mercy', emoji: '🙏', label: '手下留情' },
+  { id: 'calm', emoji: '☕', label: '稳住别慌' },
+  { id: 'riichi', emoji: '⚡', label: '注意立直' },
+  { id: 'gg', emoji: '🎉', label: '承让了！' },
+] as const;
+
+export type MatchEmoteId = (typeof MATCH_EMOTES)[number]['id'];
+
+export interface ActiveEmoteBubble {
+  seatIndex: number;
+  emoteId: string;
+  label: string;
+  emoji: string;
+  ts: number;
+}
+
 export type ClientMessage =
   | {
       type: 'create_room';
       nickname: string;
       characterId: CharacterId;
       rules: RoomRules;
+      reconnectToken?: string;
     }
   | {
       type: 'join_room';
       roomCode: string;
       nickname: string;
       characterId: CharacterId;
+      reconnectToken?: string;
+    }
+  | {
+      type: 'rejoin_room';
+      roomCode: string;
+      reconnectToken: string;
+    }
+  | {
+      type: 'send_emote';
+      emoteId: string;
     }
   | {
       type: 'update_member';
@@ -86,6 +116,14 @@ export type ServerMessage =
       match: MatchState;
       viewerSeatIndex: number;
       aiPulling: AiPullingBroadcast | null;
+    }
+  | {
+      type: 'emote';
+      seatIndex: number;
+      emoteId: string;
+      label: string;
+      emoji: string;
+      ts: number;
     }
   | {
       type: 'error';

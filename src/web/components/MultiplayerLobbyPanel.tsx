@@ -32,6 +32,7 @@ interface MultiplayerLobbyPanelProps {
   onCreateRoom: () => void;
   onJoinRoom: (code: string) => void;
   onUpdateCharacter: (charId: CharacterId) => void;
+  onUpdateRules: (rules: RoomRules) => void;
   onStartMatch: () => void;
   onLeaveRoom: () => void;
   onBack: () => void;
@@ -52,6 +53,7 @@ export function MultiplayerLobbyPanel({
   onCreateRoom,
   onJoinRoom,
   onUpdateCharacter,
+  onUpdateRules,
   onStartMatch,
   onLeaveRoom,
   onBack,
@@ -210,6 +212,80 @@ export function MultiplayerLobbyPanel({
               </small>
             </div>
           </div>
+
+          {isHost && (
+            <div className="ba-mp-inline-rules" aria-label="房主快捷修改规则">
+              <span className="ba-mp-inline-rules-title">房主规则调整</span>
+              <label className="ba-mp-inline-rule-item">
+                <span>局数</span>
+                <select
+                  value={room.rules.matchLength}
+                  onChange={(e) =>
+                    onUpdateRules({
+                      ...room.rules,
+                      matchLength: e.target.value as RoomRules['matchLength'],
+                    })
+                  }
+                >
+                  <option value="east">东风战</option>
+                  <option value="hanchan">半庄战</option>
+                  <option value="one_round">一局战</option>
+                </select>
+              </label>
+              <label className="ba-mp-inline-rule-item">
+                <span>起点</span>
+                <select
+                  value={room.rules.startingPoints}
+                  onChange={(e) =>
+                    onUpdateRules({
+                      ...room.rules,
+                      startingPoints: Number(e.target.value) as RoomRules['startingPoints'],
+                    })
+                  }
+                >
+                  <option value={25000}>25000</option>
+                  <option value={30000}>30000</option>
+                  <option value={20000}>20000</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className={`ba-mp-rule-toggle-btn ${room.rules.enableSuperpowers ? 'is-on' : ''}`}
+                onClick={() =>
+                  onUpdateRules({
+                    ...room.rules,
+                    enableSuperpowers: !room.rules.enableSuperpowers,
+                  })
+                }
+              >
+                超能力：{room.rules.enableSuperpowers ? '开' : '关'}
+              </button>
+              <button
+                type="button"
+                className={`ba-mp-rule-toggle-btn ${room.rules.redDora ? 'is-on' : ''}`}
+                onClick={() =>
+                  onUpdateRules({
+                    ...room.rules,
+                    redDora: !room.rules.redDora,
+                  })
+                }
+              >
+                赤宝牌：{room.rules.redDora ? '开' : '关'}
+              </button>
+              <button
+                type="button"
+                className={`ba-mp-rule-toggle-btn ${room.rules.westRoundExtension ? 'is-on' : ''}`}
+                onClick={() =>
+                  onUpdateRules({
+                    ...room.rules,
+                    westRoundExtension: !room.rules.westRoundExtension,
+                  })
+                }
+              >
+                西入：{room.rules.westRoundExtension ? '开' : '关'}
+              </button>
+            </div>
+          )}
 
           <div className="ba-mp-seats-grid">
             {[0, 1, 2, 3].map((slotIdx) => {

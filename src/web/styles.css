@@ -96,6 +96,8 @@ button:focus-visible {
 .ba-lobby-hero {
   position: relative;
   height: min(640px, 78vh);
+  min-width: 0;
+  min-height: 0;
   border-radius: 22px;
   overflow: hidden;
   background: var(--ba-surface);
@@ -289,6 +291,8 @@ button:focus-visible {
   position: relative;
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   align-items: flex-end;
@@ -304,10 +308,12 @@ button:focus-visible {
 }
 
 .ba-portrait-img {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 1;
   width: 100%;
   height: 100%;
+  max-width: none;
   object-fit: cover;
   object-position: center top;
   display: block;
@@ -551,7 +557,9 @@ button:focus-visible {
 
 .ba-hero-portrait-card {
   position: relative;
-  min-height: 540px;
+  height: min(640px, 74vh);
+  min-height: 460px;
+  min-width: 0;
   border-radius: 20px;
   overflow: hidden;
   background: var(--ba-surface);
@@ -753,7 +761,10 @@ button:focus-visible {
 }
 
 .ba-student-thumb {
+  position: relative;
   height: 92px;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .ba-student-meta {
@@ -812,16 +823,21 @@ button:focus-visible {
 
 .ba-side-portraits {
   display: grid;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   gap: 3px;
   background: #ffffff;
   border-inline: 2px solid #ffffff;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .ba-table-portrait-slot {
   position: relative;
   overflow: hidden;
+  min-width: 0;
+  min-height: 0;
   background: #f2f7fc;
 }
 
@@ -1180,12 +1196,12 @@ button:focus-visible {
   gap: 2px;
 }
 
-/* 右上角极简菜单按钮 */
+/* 右上角极简菜单按钮（高于所有头像卡与牌山，展开时永不被遮挡） */
 .ba-table-menu-anchor {
   position: absolute;
   top: 10px;
   right: 10px;
-  z-index: 10;
+  z-index: 60;
 }
 
 .ba-icon-square-btn {
@@ -1482,13 +1498,13 @@ button:focus-visible {
   margin-bottom: 10px;
 }
 
-/* 中央四家牌河 + 天凤极简信息盒 */
+/* 中央四家牌河 + 暖金中心盘（精确匹配 212x188 中心盘与 36x52 牌河瓦片尺寸，四边零遮挡） */
 .th-center-grid {
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(110px, auto) 196px minmax(110px, auto);
-  grid-template-rows: minmax(80px, auto) 180px minmax(80px, auto);
-  gap: 6px;
+  grid-template-columns: minmax(118px, auto) 218px minmax(118px, auto);
+  grid-template-rows: minmax(86px, auto) 194px minmax(86px, auto);
+  gap: 10px;
   align-items: center;
   justify-items: center;
 }
@@ -1571,30 +1587,30 @@ button:focus-visible {
   }
 }
 
-/* 上下家牌河：普通牌 33×47，立直横牌占 47×47 避免遮挡 */
+/* 上下家牌河：普通牌 37×53，立直横牌占 53×53 避免遮挡 */
 .th-river-top .th-discard-cell,
 .th-river-bottom .th-discard-cell {
-  width: 34px;
-  height: 47px;
+  width: 37px;
+  height: 53px;
 }
 
 .th-river-top .th-discard-cell.is-riichi-tile,
 .th-river-bottom .th-discard-cell.is-riichi-tile {
-  width: 48px;
-  height: 47px;
+  width: 53px;
+  height: 53px;
 }
 
-/* 左右家牌河：普通横牌占 47×34，立直竖牌占 47×48 避免遮挡 */
+/* 左右家牌河：普通横牌占 53×37，立直竖牌占 53×53 避免遮挡 */
 .th-river-left .th-discard-cell,
 .th-river-right .th-discard-cell {
-  width: 47px;
-  height: 34px;
+  width: 53px;
+  height: 37px;
 }
 
 .th-river-left .th-discard-cell.is-riichi-tile,
 .th-river-right .th-discard-cell.is-riichi-tile {
-  width: 47px;
-  height: 48px;
+  width: 53px;
+  height: 53px;
 }
 
 /* 最新舍牌简洁高亮（不暴露手切/摸切） */
@@ -1622,17 +1638,20 @@ button:focus-visible {
   flex-shrink: 0;
 }
 
-/* 天凤经典正中极简信息框 */
+/* 天凤 / 雀魂融合：暖金镶边中心信息盘 */
 .th-info-box {
   grid-column: 2;
   grid-row: 2;
-  width: 192px;
-  height: 176px;
-  padding: 7px;
-  border-radius: 6px;
-  background: rgba(7, 20, 34, 0.88);
-  border: 1px solid #3c698e;
-  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.55);
+  width: 212px;
+  height: 188px;
+  padding: 9px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(10, 26, 40, 0.94) 0%, rgba(7, 19, 31, 0.96) 100%);
+  border: 1.5px solid rgba(217, 179, 108, 0.68);
+  box-shadow:
+    inset 0 0 18px rgba(0, 0, 0, 0.62),
+    inset 0 0 0 1px rgba(254, 243, 199, 0.14),
+    0 10px 26px rgba(2, 10, 20, 0.45);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1663,21 +1682,21 @@ button:focus-visible {
 }
 
 .th-score-edge.is-active {
-  background: rgba(56, 189, 248, 0.14);
-  border-bottom-color: #f59e0b;
+  background: linear-gradient(90deg, rgba(217, 179, 108, 0.22), rgba(245, 158, 11, 0.14));
+  border-bottom-color: #eab308;
 }
 
 .th-w {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  color: #7dd3fc;
+  color: #e6c687;
 }
 
 .th-p {
   font-family: 'Consolas', 'Segoe UI', monospace;
-  font-size: 0.84rem;
+  font-size: 0.88rem;
   font-weight: 800;
-  color: #ffffff;
+  color: #fffdf7;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1687,14 +1706,16 @@ button:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 5px 2px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 6px 4px;
+  border-radius: 6px;
+  background: rgba(217, 179, 108, 0.08);
+  border: 1px solid rgba(217, 179, 108, 0.2);
 }
 
 .th-info-core strong {
-  font-size: 0.96rem;
+  font-size: 1.04rem;
   color: #fde68a;
+  letter-spacing: 0.04em;
 }
 
 .th-info-core span {
@@ -2597,8 +2618,9 @@ button:focus-visible {
 }
 
 .ba-mp-seat-thumb {
+  position: relative;
   width: 60px;
-  height: 72px;
+  height: 76px;
   border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
@@ -2660,18 +2682,45 @@ button:focus-visible {
   color: var(--ba-cyan-deep);
 }
 
-/* 局内点击立绘弹出的角色技能与实时状态速查卡 */
+/* 局内点击头像弹出的双栏角色档案卡（左完整大立绘 + 右实时状态与技能） */
 .th-skill-modal {
-  max-width: 520px;
+  max-width: 760px;
+  width: min(92vw, 760px);
+  padding: 18px;
+}
+
+.th-skill-modal-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+
+.th-skill-modal-portrait {
+  position: relative;
+  min-height: 360px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid var(--ba-line);
+  background: #f8fbff;
+}
+
+.th-skill-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .th-skill-modal-head {
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
 }
 
 .th-skill-modal-thumb {
+  position: relative;
   width: 68px;
   height: 82px;
   border-radius: 10px;
@@ -2822,10 +2871,10 @@ button:focus-visible {
   transition: transform 110ms ease;
 }
 
-.mj-size-xs { --mj-w: 24px; --mj-h: 32px; --mj-top: 3px; --mj-wall: 3px; --mj-rad: 2px; }
-.mj-size-sm { --mj-w: 33px; --mj-h: 44px; --mj-top: 3px; --mj-wall: 3px; --mj-rad: 3px; }
-.mj-size-md { --mj-w: 42px; --mj-h: 56px; --mj-top: 4px; --mj-wall: 4px; --mj-rad: 3.5px; }
-.mj-size-lg { --mj-w: clamp(44px, 6.2vh, 55px); --mj-h: clamp(60px, 8.4vh, 75px); --mj-top: 5px; --mj-wall: 4px; --mj-rad: 4px; }
+.mj-size-xs { --mj-w: 25px; --mj-h: 34px; --mj-top: 3px; --mj-wall: 3.5px; --mj-rad: 2.5px; }
+.mj-size-sm { --mj-w: 36px; --mj-h: 48px; --mj-top: 3.5px; --mj-wall: 3.5px; --mj-rad: 3px; }
+.mj-size-md { --mj-w: 44px; --mj-h: 58px; --mj-top: 4px; --mj-wall: 4px; --mj-rad: 3.5px; }
+.mj-size-lg { --mj-w: 56px; --mj-h: 76px; --mj-top: 6px; --mj-wall: 5px; --mj-rad: 4.5px; }
 
 .mj-tile {
   width: var(--mj-w);
@@ -2848,20 +2897,19 @@ button:focus-visible {
   transform: rotate(180deg);
 }
 
-/* 天凤风利落蓝背顶条（不抢占牌面空间） */
+/* 方案 2：精致象牙白 3D 牌面 + 深海青蓝牌背厚度 */
 .mj-standing-top-bevel {
   display: block;
   width: 100%;
   height: var(--mj-top);
   border-radius: var(--mj-rad) var(--mj-rad) 0 0;
-  background: #236dc2;
-  border: 1px solid #0e325c;
+  background: linear-gradient(180deg, #3c86b8 0%, #1d577d 100%);
+  border: 1px solid #0c2b40;
   border-bottom: none;
   margin-bottom: -1px;
   z-index: 1;
 }
 
-/* 天凤极清纯净牌面 */
 .mj-face-surface {
   position: relative;
   z-index: 2;
@@ -2871,25 +2919,30 @@ button:focus-visible {
   width: 100%;
   height: var(--mj-h);
   border-radius: var(--mj-rad);
-  background: #fafaf7;
-  border: 1px solid #2b3847;
-  box-shadow: inset 0 1px 0 #ffffff, 0 2px 4px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(165deg, #fffefb 0%, #f7f4eb 68%, #ebe5d5 100%);
+  border: 1px solid #8a7f6b;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(138, 127, 107, 0.25),
+    0 3px 6px rgba(3, 12, 22, 0.38);
 }
 
 .mj-tile.mj-pose-standing .mj-face-surface {
-  border-radius: 1px 1px var(--mj-rad) var(--mj-rad);
-  box-shadow: inset 0 1px 0 #ffffff, 0 4px 8px rgba(0, 0, 0, 0.42);
+  border-radius: 1.5px 1.5px var(--mj-rad) var(--mj-rad);
+  box-shadow:
+    inset 0 1.5px 0 #ffffff,
+    inset 0 -2px 0 rgba(138, 127, 107, 0.22),
+    0 6px 12px rgba(2, 10, 18, 0.48);
 }
 
-/* 平放牌利落蓝底厚边 */
 .mj-flat-depth-wall {
   display: block;
   width: 100%;
   height: var(--mj-wall);
   margin-top: -1px;
   border-radius: 0 0 var(--mj-rad) var(--mj-rad);
-  background: #1d5fa8;
-  border: 1px solid #0c2b4f;
+  background: linear-gradient(180deg, #2b6f9c 0%, #164463 100%);
+  border: 1px solid #0a2436;
   border-top: none;
   z-index: 1;
 }
@@ -2931,4 +2984,407 @@ button:focus-visible {
 
 .mj-tile.is-interactive:hover {
   transform: translateY(-9px);
+}
+
+/* =========================================================
+   M5-3：房内规则微调条 & 牌桌快捷互动表情气泡
+   ========================================================= */
+.ba-mp-inline-rules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  box-shadow: var(--ba-shadow-sm);
+}
+
+.ba-mp-inline-rules-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ba-cyan-deep);
+  margin-right: 4px;
+}
+
+.ba-mp-inline-rule-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ba-ink-soft);
+}
+
+.ba-mp-inline-rule-item select {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--ba-line);
+  background: #f5faff;
+  color: var(--ba-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ba-mp-rule-toggle-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ba-line);
+  background: #f4f7fb;
+  color: var(--ba-ink-soft);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ba-mp-rule-toggle-btn.is-on {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+.ba-table-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ba-emote-popover {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  z-index: 40;
+  width: 224px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--ba-line);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ba-emote-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 6px;
+  border-radius: 9px;
+  border: 1px solid #dbeafe;
+  background: #f0f9ff;
+  color: #0c4a6e;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.ba-emote-chip-btn:hover {
+  background: #bae6fd;
+  transform: translateY(-1px);
+}
+
+.ba-emote-bubble {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid #38bdf8;
+  color: #0f172a;
+  font-size: 0.9rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(2, 132, 199, 0.35);
+  pointer-events: none;
+  animation: baEmotePop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ba-table-viewport.is-compact-table {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100vw;
+  height: 100vh;
+  /* 方案 2：深青蓝呢绒桌布 + 细腻微织纹理 + 柔和暗角 */
+  background-color: #123c52;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.025) 0px,
+      rgba(0, 0, 0, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(circle at 50% 44%, #1e5b73 0%, #134157 52%, #0a2535 100%);
+  box-shadow: inset 0 0 110px rgba(3, 12, 20, 0.62);
+  overflow: hidden;
+}
+
+/* 锁定 1440x760 逻辑牌桌舞台：左右各留 160px 独立头像通道 + 中央 1120px 完整牌桌，数学级零遮挡 */
+.ba-table-stage-scaler {
+  position: relative;
+  width: 1440px;
+  height: 760px;
+  flex-shrink: 0;
+  transform-origin: center center;
+}
+
+.ba-table-viewport.is-compact-table .ba-table-center-stage {
+  width: 1440px;
+  height: 760px;
+  display: flex;
+  justify-content: center;
+  background: transparent;
+}
+
+.ba-table-viewport.is-compact-table .th-table-board {
+  width: 1120px;
+  height: 760px;
+  max-width: none;
+  min-width: 0;
+  border-inline: none;
+  background: transparent;
+}
+
+/* 极简竖版小名牌（位于左右 160px 独立通道内，永不触碰牌山、手牌与状态提示栏） */
+.ba-corner-card {
+  position: absolute;
+  z-index: 12;
+  width: 112px;
+  padding: 6px;
+  border-radius: 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(155deg, rgba(12, 31, 46, 0.88), rgba(8, 22, 34, 0.92));
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(217, 179, 108, 0.45);
+  color: #f8fafc;
+  box-shadow: 0 8px 20px rgba(2, 10, 18, 0.46);
+  overflow: visible;
+}
+
+.ba-corner-card.is-self {
+  border-color: rgba(234, 179, 8, 0.9);
+  box-shadow: 0 8px 22px rgba(180, 130, 40, 0.3), inset 0 0 0 1px rgba(254, 240, 138, 0.25);
+}
+
+.ba-corner-card.is-active-seat::after {
+  inset: -2px;
+  border-radius: 12px;
+  border: 2px solid #facc15;
+}
+
+/* 独立外通道坐标：对家移至上方牌山右侧空位（避开右上菜单展开区域） */
+.ba-corner-top {
+  top: 14px;
+  right: 400px;
+}
+
+.ba-corner-left {
+  left: 24px;
+  top: 44%;
+  transform: translateY(-50%);
+}
+
+.ba-corner-right {
+  right: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ba-corner-bottom {
+  left: 24px;
+  bottom: 24px;
+}
+
+.ba-corner-avatar {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(217, 179, 108, 0.72);
+  background: #f1f5f9;
+}
+
+/* 小头像框内隐藏大占位剪影，只留居中清晰单字徽章（有真实立绘时自动铺满） */
+.ba-corner-avatar .ba-silhouette,
+.ba-corner-avatar .ba-portrait-bg-art {
+  display: none;
+}
+
+.ba-corner-avatar .ba-portrait-placeholder {
+  justify-content: center;
+}
+
+.ba-corner-avatar .ba-halo-glyph {
+  position: static;
+  width: 34px;
+  height: 34px;
+  font-size: 1.05rem;
+}
+
+.ba-corner-wind-inline {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(217, 179, 108, 0.22);
+  border: 1px solid rgba(217, 179, 108, 0.45);
+  color: #fde68a;
+  font-size: 0.66rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.ba-corner-info {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.ba-corner-name-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ba-corner-name-row strong {
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ba-corner-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.ba-corner-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #93c5fd;
+}
+
+.ba-corner-pts {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.ba-corner-skill-line {
+  font-size: 0.68rem;
+  color: rgba(226, 232, 240, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ba-corner-badges {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ba-corner-riichi-tag {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.45);
+}
+
+.ba-corner-aura-badge {
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ba-corner-aura-badge.aura-small {
+  background: rgba(14, 165, 233, 0.92);
+}
+
+.ba-corner-aura-badge.aura-mangan {
+  background: rgba(168, 85, 247, 0.94);
+}
+
+.ba-corner-aura-badge.aura-danger {
+  background: linear-gradient(135deg, #dc2626, #b45309);
+  border: 1px solid #fde68a;
+}
+
+.ba-corner-shout {
+  top: -16px;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  padding: 4px 12px;
+  font-size: 0.95rem;
+}
+
+.ba-corner-emote {
+  top: -14px;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  padding: 5px 11px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 1180px) {
+  .ba-corner-card {
+    width: 184px;
+    padding: 6px 7px;
+    gap: 7px;
+  }
+  .ba-corner-avatar {
+    width: 40px;
+    height: 48px;
+  }
+}
+
+@keyframes baEmotePop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -35%) scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
 }

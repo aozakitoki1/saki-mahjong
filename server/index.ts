@@ -23,13 +23,14 @@ import {
   settleRonWinners,
   type MatchState,
 } from '../src/engine/gameLoop';
-import type {
-  AiPullingBroadcast,
-  ClientMessage,
-  GameActionPayload,
-  RoomMember,
-  RoomSnapshot,
-  ServerMessage,
+import {
+  MATCH_EMOTES,
+  type AiPullingBroadcast,
+  type ClientMessage,
+  type GameActionPayload,
+  type RoomMember,
+  type RoomSnapshot,
+  type ServerMessage,
 } from '../src/engine/multiplayerTypes';
 import { DEFAULT_ROOM_RULES } from '../src/engine/rules';
 import type { CharacterId, RoomRules } from '../src/engine/types';
@@ -77,6 +78,12 @@ interface ActiveRoom {
   rules: RoomRules;
   status: 'waiting' | 'playing';
   members: RoomMember[];
+  /** 断线重连令牌表（clientId -> token），不对外广播 */
+  reconnectTokens: Map<string, string>;
+  /** 快捷表情发送冷却（clientId -> lastTs） */
+  emoteCooldowns: Map<string, number>;
+  /** 全员短暂断线时保留房间的清理定时器（方便刷新页面秒回原座位） */
+  expireTimer: NodeJS.Timeout | null;
   match: MatchState | null;
   aiPulling: AiPullingBroadcast | null;
   /** 本次鸣牌窗口内各真人玩家的响应缓存（支持 2~4 名真人同时抉择与一炮多响） */
@@ -136,6 +143,30 @@ function broadcastRoomState(room: ActiveRoom): void {
   }
 }
 
+function broadcastEmote(
+  room: ActiveRoom,
+  seatIndex: number,
+  emoteId: string,
+  label: string,
+  emoji: string,
+): void {
+  const ts = Date.now();
+  for (const member of room.members) {
+    if (!member.connected) continue;
+    const cli = clients.get(member.clientId);
+    if (cli) {
+      sendMsg(cli.ws, {
+        type: 'emote',
+        seatIndex,
+        emoteId,
+        label,
+        emoji,
+        ts,
+      });
+    }
+  }
+}
+
 function broadcastMatchState(room: ActiveRoom): void {
   if (!room.match) return;
   for (const member of room.members) {
@@ -162,6 +193,13 @@ function clearRoomTimers(room: ActiveRoom): void {
     room.commitTimer = null;
   }
   room.aiPulling = null;
+}
+
+function clearRoomExpireTimer(room: ActiveRoom): void {
+  if (room.expireTimer) {
+    clearTimeout(room.expireTimer);
+    room.expireTimer = null;
+  }
 }
 
 function resetCallBufferIfOfferChanged(room: ActiveRoom): void {
@@ -479,7 +517,7 @@ function handleGameAction(client: ConnectedClient, action: GameActionPayload): v
   }
 }
 
-function removeClientFromRoom(client: ConnectedClient): void {
+function removeClientFromRoom(client: ConnectedClient, explicitLeave = false): void {
   if (!client.roomCode) return;
   const room = rooms.get(client.roomCode);
   client.roomCode = null;
@@ -487,8 +525,11 @@ function removeClientFromRoom(client: ConnectedClient): void {
 
   if (room.status === 'waiting') {
     room.members = room.members.filter((m) => m.clientId !== client.id);
+    room.reconnectTokens.delete(client.id);
+    room.emoteCooldowns.delete(client.id);
     if (room.members.length === 0) {
       clearRoomTimers(room);
+      clearRoomExpireTimer(room);
       rooms.delete(room.roomCode);
       return;
     }
@@ -500,17 +541,21 @@ function removeClientFromRoom(client: ConnectedClient): void {
     return;
   }
 
-  // 对局中掉线/退出：标记断线并无缝交由 AI 接管，防止卡死其他好友
+  // 对局中：若为主动离开则清除令牌；若为意外断线/刷新，保留令牌以便回原座位
   const member = room.members.find((m) => m.clientId === client.id);
   if (member) {
     member.connected = false;
+    if (explicitLeave) {
+      room.reconnectTokens.delete(client.id);
+    }
     if (room.match && member.seatIndex !== null) {
       const seatIdx = member.seatIndex;
       const nextPlayers = [...room.match.players] as MatchState['players'];
+      const cleanName = nextPlayers[seatIdx].displayName.replace(/（AI托管）$/, '');
       nextPlayers[seatIdx] = {
         ...nextPlayers[seatIdx],
         isHuman: false,
-        displayName: `${nextPlayers[seatIdx].displayName}（AI托管）`,
+        displayName: `${cleanName}（AI托管）`,
       };
       room.match = { ...room.match, players: nextPlayers };
     }
@@ -519,7 +564,20 @@ function removeClientFromRoom(client: ConnectedClient): void {
   const remainingConnected = room.members.filter((m) => m.connected);
   if (remainingConnected.length === 0) {
     clearRoomTimers(room);
-    rooms.delete(room.roomCode);
+    if (explicitLeave || room.reconnectTokens.size === 0) {
+      clearRoomExpireTimer(room);
+      rooms.delete(room.roomCode);
+      return;
+    }
+    // 保留 90 秒以便单人或全员刷新网页后立刻重连回到原座位
+    clearRoomExpireTimer(room);
+    room.expireTimer = setTimeout(() => {
+      if (room.members.every((m) => !m.connected)) {
+        clearRoomTimers(room);
+        rooms.delete(room.roomCode);
+      }
+    }, 90000);
+    room.expireTimer.unref?.();
     return;
   }
 
@@ -721,8 +779,12 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'create_room') {
-      removeClientFromRoom(client);
+      removeClientFromRoom(client, true);
       const roomCode = generateRoomCode();
+      const reconnectTokens = new Map<string, string>();
+      if (msg.reconnectToken && msg.reconnectToken.trim()) {
+        reconnectTokens.set(client.id, msg.reconnectToken.trim().slice(0, 64));
+      }
       const room: ActiveRoom = {
         roomCode,
         hostClientId: client.id,
@@ -738,6 +800,9 @@ wss.on('connection', (ws) => {
             seatIndex: null,
           },
         ],
+        reconnectTokens,
+        emoteCooldowns: new Map(),
+        expireTimer: null,
         match: null,
         aiPulling: null,
         callOfferKey: null,
@@ -767,7 +832,8 @@ wss.on('connection', (ws) => {
         return;
       }
 
-      removeClientFromRoom(client);
+      removeClientFromRoom(client, true);
+      clearRoomExpireTimer(room);
       const fallbackNick = `雀士${room.members.length + 1}`;
       room.members.push({
         clientId: client.id,
@@ -777,8 +843,79 @@ wss.on('connection', (ws) => {
         connected: true,
         seatIndex: null,
       });
+      if (msg.reconnectToken && msg.reconnectToken.trim()) {
+        room.reconnectTokens.set(client.id, msg.reconnectToken.trim().slice(0, 64));
+      }
       client.roomCode = code;
       broadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'rejoin_room') {
+      const code = (msg.roomCode || '').trim().toUpperCase();
+      const token = (msg.reconnectToken || '').trim();
+      const room = rooms.get(code);
+      if (!room || !token) {
+        sendMsg(ws, { type: 'room_state', room: null });
+        return;
+      }
+      let matchedOldId: string | null = null;
+      for (const [cid, t] of room.reconnectTokens.entries()) {
+        if (t === token) {
+          matchedOldId = cid;
+          break;
+        }
+      }
+      const member = matchedOldId
+        ? room.members.find((m) => m.clientId === matchedOldId)
+        : undefined;
+      if (!member || !matchedOldId) {
+        sendMsg(ws, { type: 'room_state', room: null });
+        return;
+      }
+
+      clearRoomExpireTimer(room);
+      member.clientId = client.id;
+      member.connected = true;
+      room.reconnectTokens.delete(matchedOldId);
+      room.reconnectTokens.set(client.id, token);
+      if (room.hostClientId === matchedOldId) {
+        room.hostClientId = client.id;
+      }
+      client.roomCode = code;
+
+      if (room.match && member.seatIndex !== null) {
+        const seatIdx = member.seatIndex;
+        const nextPlayers = [...room.match.players] as MatchState['players'];
+        nextPlayers[seatIdx] = {
+          ...nextPlayers[seatIdx],
+          isHuman: true,
+          displayName: nextPlayers[seatIdx].displayName.replace(/（AI托管）$/, ''),
+        };
+        room.match = { ...room.match, players: nextPlayers };
+      }
+
+      broadcastRoomState(room);
+      if (room.match) {
+        broadcastMatchState(room);
+        scheduleServerAiTurn(room);
+      }
+      return;
+    }
+
+    if (msg.type === 'send_emote') {
+      if (!client.roomCode) return;
+      const room = rooms.get(client.roomCode);
+      if (!room || !room.match) return;
+      const member = room.members.find((m) => m.clientId === client.id);
+      if (!member || member.seatIndex === null) return;
+      const emote = MATCH_EMOTES.find((e) => e.id === msg.emoteId);
+      if (!emote) return;
+      const now = Date.now();
+      const last = room.emoteCooldowns.get(client.id) ?? 0;
+      if (now - last < 900) return;
+      room.emoteCooldowns.set(client.id, now);
+      broadcastEmote(room, member.seatIndex, emote.id, emote.label, emote.emoji);
       return;
     }
 
@@ -819,7 +956,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'leave_room') {
-      removeClientFromRoom(client);
+      removeClientFromRoom(client, true);
       sendMsg(ws, { type: 'room_state', room: null });
       return;
     }
