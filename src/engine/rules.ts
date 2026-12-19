@@ -11,7 +11,7 @@ export const DEFAULT_ROOM_RULES: RoomRules = {
   thinkingTime: 'unlimited',
   enableSuperpowers: true,
   allowDuplicateAiCharacters: false,
-  aiDifficulty: 'normal',
+  aiDifficulty: 'master',
 };
 
 export interface RulePreset {

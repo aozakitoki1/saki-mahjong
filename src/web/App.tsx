@@ -14,10 +14,11 @@ import type {
   RoomSnapshot,
   ServerMessage,
 } from '../engine/multiplayerTypes';
-import { DEFAULT_ROOM_RULES, MATCH_LENGTH_LABELS } from '../engine/rules';
+import { AI_DIFFICULTY_LABELS, DEFAULT_ROOM_RULES, MATCH_LENGTH_LABELS } from '../engine/rules';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../engine/types';
 import { CharacterPortrait } from './components/CharacterPortrait';
 import { CharacterSelectPanel } from './components/CharacterSelectPanel';
+import { IntroSplash } from './components/IntroSplash';
 import { MatchPreviewTable } from './components/MatchPreviewTable';
 import { MultiplayerLobbyPanel } from './components/MultiplayerLobbyPanel';
 import { RuleSettingsPanel } from './components/RuleSettingsPanel';
@@ -81,6 +82,7 @@ function readInitialInviteCode(): string {
 
 export default function App() {
   const [initialInviteCode] = useState<string>(() => readInitialInviteCode());
+  const [showIntro, setShowIntro] = useState<boolean>(() => !initialInviteCode);
   const [screen, setScreen] = useState<Screen>(() => (initialInviteCode ? 'multiplayer' : 'lobby'));
   const [rules, setRules] = useState<RoomRules>({ ...DEFAULT_ROOM_RULES });
   const [selectedChar, setSelectedChar] = useState<CharacterId>('saki');
@@ -301,47 +303,53 @@ export default function App() {
 
   if (screen === 'online_table' && mpRoom && onlineMatch) {
     return (
-      <MatchPreviewTable
-        rules={mpRoom.rules}
-        seats={seats}
-        customPortraits={customPortraits}
-        onlineSession={{
-          roomCode: mpRoom.roomCode,
-          viewerSeatIndex: onlineMatch.viewerSeatIndex,
-          isHost: mpClientId === mpRoom.hostClientId,
-          match: onlineMatch.match,
-          aiPulling: onlineMatch.aiPulling,
-          activeEmotes,
-          onAction: (action: GameActionPayload) => sendWs({ type: 'game_action', action }),
-          onSendEmote: (emoteId: string) => sendWs({ type: 'send_emote', emoteId }),
-        }}
-        onRerollAi={() => {}}
-        onChangeCharacter={() => {}}
-        onEditRules={() => {}}
-        onExitToLobby={handleExitOnlineToLobby}
-      />
+      <div key="online_table" className="saki-table-enter">
+        <MatchPreviewTable
+          rules={mpRoom.rules}
+          seats={seats}
+          customPortraits={customPortraits}
+          onlineSession={{
+            roomCode: mpRoom.roomCode,
+            viewerSeatIndex: onlineMatch.viewerSeatIndex,
+            isHost: mpClientId === mpRoom.hostClientId,
+            match: onlineMatch.match,
+            aiPulling: onlineMatch.aiPulling,
+            activeEmotes,
+            onAction: (action: GameActionPayload) => sendWs({ type: 'game_action', action }),
+            onSendEmote: (emoteId: string) => sendWs({ type: 'send_emote', emoteId }),
+          }}
+          onRerollAi={() => {}}
+          onChangeCharacter={() => {}}
+          onEditRules={() => {}}
+          onExitToLobby={handleExitOnlineToLobby}
+        />
+      </div>
     );
   }
 
   if (screen === 'table') {
     return (
-      <MatchPreviewTable
-        rules={rules}
-        seats={seats}
-        customPortraits={customPortraits}
-        onRerollAi={handleStartMatch}
-        onChangeCharacter={() => setScreen('characters')}
-        onEditRules={() => setScreen('rules')}
-        onExitToLobby={() => setScreen('lobby')}
-      />
+      <div key="table" className="saki-table-enter">
+        <MatchPreviewTable
+          rules={rules}
+          seats={seats}
+          customPortraits={customPortraits}
+          onRerollAi={handleStartMatch}
+          onChangeCharacter={() => setScreen('characters')}
+          onEditRules={() => setScreen('rules')}
+          onExitToLobby={() => setScreen('lobby')}
+        />
+      </div>
     );
   }
 
   return (
-    <div className="ba-shell">
+    <div className={`ba-shell ${screen === 'lobby' ? 'is-lobby-theme' : ''}`}>
+      {showIntro && <IntroSplash onFinish={() => setShowIntro(false)} />}
+      <div key={screen} className="saki-page-enter">
       {screen === 'lobby' && (
         <main className="ba-lobby">
-          {/* 左侧：碧蓝档案风格大厅立绘主角区 */}
+          {/* 左侧：深青蓝 + 暖金和风雀庄角色展示卡 */}
           <div className="ba-lobby-hero">
             <CharacterPortrait
               character={activeChar}
@@ -349,21 +357,32 @@ export default function App() {
               variant="hero"
             />
             <div className="ba-lobby-hero-plate">
-              <span className="ba-school-chip">{activeChar.school}</span>
+              <div className="ba-lobby-hero-top">
+                <span className="ba-school-chip">{activeChar.school}</span>
+                <span className="ba-lobby-skill-chips">
+                  {activeChar.abilities.map((ab) => (
+                    <em key={ab.id}>【{ab.name}】</em>
+                  ))}
+                </span>
+              </div>
               <h2>{activeChar.name}</h2>
               <p>{activeChar.quote}</p>
             </div>
           </div>
 
-          {/* 右侧：极简明亮导航（只保留 3 个核心入口，不堆按钮） */}
+          {/* 右侧：《咲 -Saki-》清澄晴空 × 樱花斜切导航 */}
           <div className="ba-lobby-menu">
             <div className="ba-lobby-brand">
-              <span className="ba-tag-en">SAKI · SUPERPOWER RIICHI MAHJONG</span>
-              <h1>天才麻将少女</h1>
-              <p className="ba-lobby-status">
-                当前规则：{MATCH_LENGTH_LABELS[rules.matchLength]} · {rules.startingPoints} 点起步 ·{' '}
-                {rules.enableSuperpowers ? '超能力开启' : '纯日麻模式'}
-              </p>
+              <span className="ba-tag-en">清澄高校麻雀部 · SUPERPOWER RIICHI MAHJONG</span>
+              <h1>
+                咲 <span>-Saki-</span>
+              </h1>
+              <div className="ba-lobby-status-pills">
+                <span>{MATCH_LENGTH_LABELS[rules.matchLength]}</span>
+                <span>{rules.startingPoints.toLocaleString()} 点</span>
+                <span>{rules.enableSuperpowers ? '超能力开' : '纯日麻'}</span>
+                <span>AI：{AI_DIFFICULTY_LABELS[rules.aiDifficulty]}</span>
+              </div>
             </div>
 
             <div className="ba-menu-stack">
@@ -502,6 +521,7 @@ export default function App() {
           onBack={() => setScreen('lobby')}
         />
       )}
+      </div>
     </div>
   );
 }

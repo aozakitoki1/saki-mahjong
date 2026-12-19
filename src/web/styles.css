@@ -1,21 +1,23 @@
 :root {
   color-scheme: light;
-  /* 碧蓝档案（Blue Archive）式简约明亮学院风配色 */
-  --ba-bg: #eef4fa;
-  --ba-surface: #ffffff;
-  --ba-surface-soft: #f6f9fd;
-  --ba-ink: #1b2a3d;
-  --ba-ink-soft: #5b6f86;
-  --ba-line: #dce6f2;
-  --ba-line-strong: #bfd3ea;
-  --ba-cyan: #128afa;
-  --ba-cyan-deep: #0b6bcb;
-  --ba-cyan-soft: #e6f3ff;
+  /* 《咲 -Saki-》清澄晴空蓝 × 樱花粉 × 纯白高光全局配色 */
+  --ba-bg: #eaf5ff;
+  --ba-surface: rgba(255, 255, 255, 0.94);
+  --ba-surface-soft: #f5f9ff;
+  --ba-ink: #0f2947;
+  --ba-ink-soft: #4e6987;
+  --ba-line: #d4e6f8;
+  --ba-line-strong: #a7cef4;
+  --ba-cyan: #0284c7;
+  --ba-cyan-deep: #0369a1;
+  --ba-cyan-soft: #e0f2fe;
+  --ba-sakura: #ec4899;
+  --ba-sakura-deep: #db2777;
   --ba-mint: #0ea5a0;
   --ba-table-light: #cfe4e6;
   --ba-table-mid: #b3d2d7;
-  --ba-shadow-sm: 0 4px 14px rgba(24, 58, 99, 0.07);
-  --ba-shadow-md: 0 12px 30px rgba(24, 58, 99, 0.11);
+  --ba-shadow-sm: 0 5px 16px rgba(14, 116, 200, 0.09);
+  --ba-shadow-md: 0 16px 38px rgba(14, 116, 200, 0.14);
 }
 
 * {
@@ -28,9 +30,18 @@ body,
   margin: 0;
   min-height: 100%;
   height: 100%;
-  background:
-    radial-gradient(circle at 85% 12%, rgba(18, 138, 250, 0.12), transparent 36%),
-    linear-gradient(180deg, #f5f9fe 0%, var(--ba-bg) 100%);
+  background-color: #eaf5ff;
+  background-image:
+    repeating-linear-gradient(
+      -24deg,
+      rgba(255, 255, 255, 0.36) 0px,
+      rgba(255, 255, 255, 0.36) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    radial-gradient(circle at 15% 18%, rgba(244, 114, 182, 0.16), transparent 38%),
+    radial-gradient(circle at 86% 14%, rgba(56, 189, 248, 0.24), transparent 42%),
+    linear-gradient(145deg, #f4faff 0%, #dceeff 52%, #f8f0f7 100%);
   color: var(--ba-ink);
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   line-height: 1.5;
@@ -59,19 +70,275 @@ button:focus-visible {
   flex-direction: column;
 }
 
+/* =========================================================
+   方案 A：深青蓝 + 暖金和风雀庄主大厅（与新牌桌 100% 统一）
+   ========================================================= */
+/* =========================================================
+   《咲 -Saki-》原作动画风大厅：晴空蓝 × 樱花粉 × 清澄白金斜切
+   ========================================================= */
+.ba-shell.is-lobby-theme {
+  position: relative;
+  max-width: none;
+  width: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+  padding: 34px max(28px, calc((100vw - 1180px) / 2));
+  background-color: #eaf5ff;
+  background-image:
+    repeating-linear-gradient(
+      -24deg,
+      rgba(255, 255, 255, 0.42) 0px,
+      rgba(255, 255, 255, 0.42) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    radial-gradient(circle at 18% 22%, rgba(244, 114, 182, 0.22), transparent 36%),
+    radial-gradient(circle at 82% 18%, rgba(56, 189, 248, 0.28), transparent 42%),
+    radial-gradient(circle at 60% 88%, rgba(251, 191, 36, 0.16), transparent 40%),
+    linear-gradient(145deg, #f4faff 0%, #dceeff 48%, #f8f0f7 100%);
+  color: #132944;
+}
+
+/* 背景右上与左下淡雅麻将文字水印 */
+.ba-shell.is-lobby-theme::before {
+  content: '嶺上';
+  position: fixed;
+  right: 4vw;
+  bottom: -24px;
+  font-family: 'Noto Serif SC', 'STLiti', serif;
+  font-size: clamp(110px, 16vw, 220px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: rgba(14, 116, 200, 0.055);
+  pointer-events: none;
+  user-select: none;
+}
+
+.ba-shell.is-lobby-theme::after {
+  content: '咲';
+  position: fixed;
+  left: -18px;
+  top: 12px;
+  font-family: 'Noto Serif SC', 'STLiti', serif;
+  font-size: clamp(120px, 17vw, 230px);
+  font-weight: 900;
+  color: rgba(236, 72, 153, 0.055);
+  pointer-events: none;
+  user-select: none;
+}
+
+.ba-shell.is-lobby-theme .ba-lobby {
+  position: relative;
+  z-index: 2;
+}
+
+.ba-shell.is-lobby-theme .ba-lobby-hero {
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.96) 0%, rgba(224, 242, 254, 0.92) 60%, rgba(252, 231, 243, 0.92) 100%);
+  border: 2px solid #ffffff;
+  box-shadow:
+    0 20px 46px rgba(14, 116, 200, 0.16),
+    0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.ba-shell.is-lobby-theme .ba-portrait {
+  background:
+    radial-gradient(circle at 50% 34%, rgba(255, 255, 255, 0.85), transparent 46%),
+    radial-gradient(circle at 28% 24%, rgba(244, 114, 182, 0.22), transparent 45%),
+    linear-gradient(155deg, #dff1ff 0%, #c8e5ff 48%, #fce7f3 100%) !important;
+}
+
+.ba-shell.is-lobby-theme .ba-silhouette,
+.ba-shell.is-lobby-theme .ba-portrait-bg-art {
+  display: none;
+}
+
+.ba-shell.is-lobby-theme .ba-portrait-placeholder {
+  justify-content: center;
+  padding-bottom: 118px;
+}
+
+/* 《咲》过场眼纹风：樱粉 × 晴空菱形角色纹章 */
+.ba-shell.is-lobby-theme .ba-halo-glyph {
+  position: static;
+  width: 122px;
+  height: 122px;
+  border-radius: 24px;
+  border: 3px solid #ec4899 !important;
+  background: linear-gradient(145deg, #ffffff 0%, #fff1f7 100%);
+  box-shadow:
+    0 0 0 8px rgba(255, 255, 255, 0.72),
+    0 0 0 10px rgba(56, 189, 248, 0.42),
+    0 18px 34px rgba(14, 116, 200, 0.18);
+  font-size: 3.5rem;
+  font-family: 'Noto Serif SC', 'STLiti', serif;
+  transform: rotate(45deg);
+}
+
+.ba-shell.is-lobby-theme .ba-halo-glyph span {
+  display: inline-block;
+  transform: rotate(-45deg);
+  color: #db2777 !important;
+}
+
+.ba-shell.is-lobby-theme .ba-placeholder-tip {
+  top: 16px;
+  left: 16px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #0b5aa8;
+}
+
+.ba-shell.is-lobby-theme .ba-portrait-code {
+  color: #0284c7 !important;
+}
+
+.ba-shell.is-lobby-theme .ba-lobby-hero-plate {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid #ffffff;
+  border-left: 5px solid #ec4899;
+  box-shadow: 0 12px 26px rgba(14, 116, 200, 0.12);
+}
+
+.ba-lobby-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ba-lobby-skill-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ba-lobby-skill-chips em {
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #db2777;
+}
+
+.ba-shell.is-lobby-theme .ba-school-chip {
+  background: linear-gradient(90deg, #0284c7, #0ea5e9);
+  color: #ffffff;
+}
+
+.ba-shell.is-lobby-theme .ba-lobby-hero-plate h2 {
+  color: #0f2947;
+  font-family: 'Noto Serif SC', 'Microsoft YaHei', serif;
+}
+
+.ba-shell.is-lobby-theme .ba-lobby-hero-plate p {
+  color: #496584;
+}
+
+.ba-shell.is-lobby-theme .ba-tag-en {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: rgba(2, 132, 199, 0.1);
+  border-left: 3px solid #ec4899;
+  color: #0369a1;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.ba-shell.is-lobby-theme .ba-lobby-brand h1 {
+  margin: 10px 0 6px;
+  color: #0f2947;
+  font-family: 'Noto Serif SC', 'Microsoft YaHei', serif;
+  font-size: 3.1rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow: 0 3px 0 rgba(255, 255, 255, 0.9);
+}
+
+.ba-shell.is-lobby-theme .ba-lobby-brand h1 span {
+  background: linear-gradient(90deg, #0284c7, #ec4899);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-style: italic;
+  font-size: 2.55rem;
+}
+
+.ba-lobby-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ba-lobby-status-pills span {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #0b57a4;
+  font-size: 0.78rem;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(14, 116, 200, 0.08);
+}
+
+/* 斜切动感主按钮：晴空蓝 → 樱粉点睛高光 */
+.ba-shell.is-lobby-theme .ba-menu-primary {
+  border-radius: 12px;
+  background: linear-gradient(120deg, #0284c7 0%, #0ea5e9 68%, #ec4899 100%);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  transform: skewX(-6deg);
+  box-shadow: 0 14px 30px rgba(2, 132, 199, 0.3);
+}
+
+.ba-shell.is-lobby-theme .ba-menu-primary > * {
+  transform: skewX(6deg);
+}
+
+.ba-shell.is-lobby-theme .ba-menu-primary:hover {
+  transform: skewX(-6deg) translateY(-2px);
+  box-shadow: 0 18px 36px rgba(236, 72, 153, 0.28);
+}
+
+.ba-shell.is-lobby-theme .ba-menu-tile {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(56, 189, 248, 0.32);
+  color: #0f2947;
+  box-shadow: 0 8px 20px rgba(14, 116, 200, 0.09);
+}
+
+.ba-shell.is-lobby-theme .ba-menu-tile:hover {
+  background: #ffffff;
+  border-color: #ec4899;
+}
+
+.ba-shell.is-lobby-theme .ba-menu-tile svg {
+  color: #ec4899;
+}
+
+.ba-shell.is-lobby-theme .ba-menu-tile span {
+  color: #4f6b8a;
+}
+
 .ba-tag-en {
   display: inline-block;
+  padding: 2px 9px;
+  border-radius: 4px;
+  background: rgba(2, 132, 199, 0.09);
+  border-left: 3px solid var(--ba-sakura);
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.14em;
-  color: var(--ba-cyan);
+  color: var(--ba-cyan-deep);
 }
 
 .ba-school-chip {
   display: inline-block;
   padding: 3px 10px;
   border-radius: 4px;
-  background: var(--ba-ink);
+  background: linear-gradient(90deg, #0284c7, #0ea5e9);
   color: #ffffff;
   font-size: 0.74rem;
   font-weight: 700;
@@ -803,18 +1070,24 @@ button:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 13px 26px;
-  border: none;
+  border: 2px solid #ffffff;
   border-radius: 12px;
-  background: linear-gradient(135deg, #259bff, #0d74dc);
+  background: linear-gradient(120deg, #0284c7 0%, #0ea5e9 68%, #ec4899 100%);
   color: #ffffff;
   font-weight: 800;
   font-size: 0.96rem;
-  box-shadow: 0 10px 22px rgba(18, 138, 250, 0.28);
-  transition: transform 140ms ease;
+  transform: skewX(-5deg);
+  box-shadow: 0 10px 24px rgba(2, 132, 199, 0.28);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.ba-primary-skew-btn > * {
+  transform: skewX(5deg);
 }
 
 .ba-primary-skew-btn:hover {
-  transform: translateY(-1px);
+  transform: skewX(-5deg) translateY(-1.5px);
+  box-shadow: 0 14px 28px rgba(236, 72, 153, 0.26);
 }
 
 /* =========================================================
@@ -1206,12 +1479,17 @@ button:focus-visible {
   gap: 2px;
 }
 
-/* 右上角极简菜单按钮（高于所有头像卡与牌山，展开时永不被遮挡） */
+/* 右上角极简菜单按钮（移至 1440x760 舞台最右上角，高于所有头像卡与牌山） */
 .ba-table-menu-anchor {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 14px;
+  right: 14px;
   z-index: 60;
+}
+
+.ba-table-viewport.is-compact-table .ba-table-menu-anchor {
+  right: -138px;
+  top: 14px;
 }
 
 .ba-icon-square-btn {
@@ -1597,18 +1875,6 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  animation: thTileDrop 170ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes thTileDrop {
-  from {
-    opacity: 0.4;
-    transform: scale(1.14);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
 }
 
 /* 上下家牌河：普通牌 37×53，立直横牌占 53×53 避免遮挡 */
@@ -1662,20 +1928,20 @@ button:focus-visible {
   flex-shrink: 0;
 }
 
-/* 天凤 / 雀魂融合：暖金镶边中心信息盘 */
+/* 《咲 -Saki-》清澄晴空蓝 × 樱粉点睛中心信息盘（提亮通透） */
 .th-info-box {
   grid-column: 2;
   grid-row: 2;
   width: 212px;
   height: 188px;
   padding: 9px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgba(10, 26, 40, 0.94) 0%, rgba(7, 19, 31, 0.96) 100%);
-  border: 1.5px solid rgba(217, 179, 108, 0.68);
+  border-radius: 12px;
+  background: linear-gradient(165deg, rgba(18, 56, 94, 0.88) 0%, rgba(22, 68, 112, 0.92) 100%);
+  border: 1.5px solid rgba(224, 242, 254, 0.78);
   box-shadow:
-    inset 0 0 18px rgba(0, 0, 0, 0.62),
-    inset 0 0 0 1px rgba(254, 243, 199, 0.14),
-    0 10px 26px rgba(2, 10, 20, 0.45);
+    inset 0 0 16px rgba(10, 38, 68, 0.4),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 12px 26px rgba(10, 44, 78, 0.34);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1706,21 +1972,21 @@ button:focus-visible {
 }
 
 .th-score-edge.is-active {
-  background: linear-gradient(90deg, rgba(217, 179, 108, 0.22), rgba(245, 158, 11, 0.14));
-  border-bottom-color: #eab308;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.24), rgba(236, 72, 153, 0.22));
+  border-bottom-color: #f472b6;
 }
 
 .th-w {
   font-size: 0.75rem;
   font-weight: 800;
-  color: #e6c687;
+  color: #7dd3fc;
 }
 
 .th-p {
   font-family: 'Consolas', 'Segoe UI', monospace;
   font-size: 0.88rem;
   font-weight: 800;
-  color: #fffdf7;
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1731,15 +1997,16 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 6px 4px;
-  border-radius: 6px;
-  background: rgba(217, 179, 108, 0.08);
-  border: 1px solid rgba(217, 179, 108, 0.2);
+  border-radius: 8px;
+  background: linear-gradient(160deg, rgba(56, 189, 248, 0.12), rgba(236, 72, 153, 0.1));
+  border: 1px solid rgba(186, 230, 253, 0.26);
 }
 
 .th-info-core strong {
   font-size: 1.04rem;
-  color: #fde68a;
+  color: #ffffff;
   letter-spacing: 0.04em;
+  text-shadow: 0 0 12px rgba(244, 114, 182, 0.45);
 }
 
 .th-info-core span {
@@ -2038,11 +2305,12 @@ button:focus-visible {
   max-height: 92%;
   overflow-y: auto;
   padding: 20px 22px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.96);
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 248, 255, 0.97) 75%, rgba(253, 242, 248, 0.96) 100%);
   color: var(--ba-ink);
-  border: 1px solid #cbd9ea;
-  box-shadow: 0 20px 48px rgba(4, 15, 34, 0.52);
+  border: 2px solid #ffffff;
+  border-top: 4px solid var(--ba-sakura);
+  box-shadow: 0 22px 52px rgba(4, 15, 34, 0.52), 0 0 0 1px rgba(56, 189, 248, 0.3);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2921,14 +3189,14 @@ button:focus-visible {
   transform: rotate(180deg);
 }
 
-/* 方案 2：精致象牙白 3D 牌面 + 深海青蓝牌背厚度 */
+/* 经典天凤风利落蓝背顶边 */
 .mj-standing-top-bevel {
   display: block;
   width: 100%;
   height: var(--mj-top);
   border-radius: var(--mj-rad) var(--mj-rad) 0 0;
-  background: linear-gradient(180deg, #3c86b8 0%, #1d577d 100%);
-  border: 1px solid #0c2b40;
+  background: #236dc2;
+  border: 1px solid #0e325c;
   border-bottom: none;
   margin-bottom: -1px;
   z-index: 1;
@@ -2965,8 +3233,8 @@ button:focus-visible {
   height: var(--mj-wall);
   margin-top: -1px;
   border-radius: 0 0 var(--mj-rad) var(--mj-rad);
-  background: linear-gradient(180deg, #2b6f9c 0%, #164463 100%);
-  border: 1px solid #0a2436;
+  background: #1d5fa8;
+  border: 1px solid #0c2b4f;
   border-top: none;
   z-index: 1;
 }
@@ -2980,7 +3248,7 @@ button:focus-visible {
   box-shadow: 0 0 0 2px #38bdf8, 0 4px 10px rgba(56, 189, 248, 0.45);
 }
 
-/* 天凤风利落蓝背牌 */
+/* 经典天凤风利落蓝背牌 */
 .mj-back-surface {
   display: flex;
   align-items: center;
@@ -3178,25 +3446,20 @@ button:focus-visible {
   justify-content: center;
   width: 100vw;
   height: 100vh;
-  /* 方案 2：深青蓝呢绒桌布 + 细腻微织纹理 + 柔和暗角 */
-  background-color: #123c52;
+  /* 《咲 -Saki-》清澄晴空蓝呢绒牌桌（舒适微沉调，护眼且保留樱花氛围） */
+  background-color: #1c5f91;
   background-image:
     repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.015) 0px,
-      rgba(255, 255, 255, 0.015) 1px,
+      -24deg,
+      rgba(255, 255, 255, 0.042) 0px,
+      rgba(255, 255, 255, 0.042) 1px,
       transparent 1px,
-      transparent 4px
+      transparent 28px
     ),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(0, 0, 0, 0.025) 0px,
-      rgba(0, 0, 0, 0.025) 1px,
-      transparent 1px,
-      transparent 4px
-    ),
-    radial-gradient(circle at 50% 44%, #1e5b73 0%, #134157 52%, #0a2535 100%);
-  box-shadow: inset 0 0 110px rgba(3, 12, 20, 0.62);
+    radial-gradient(circle at 14% 16%, rgba(244, 114, 182, 0.24), transparent 36%),
+    radial-gradient(circle at 86% 84%, rgba(244, 114, 182, 0.17), transparent 38%),
+    radial-gradient(circle at 50% 44%, #3185bd 0%, #1d6296 55%, #12426b 100%);
+  box-shadow: inset 0 0 100px rgba(7, 28, 52, 0.45);
   overflow: hidden;
 }
 
@@ -3224,42 +3487,45 @@ button:focus-visible {
   min-width: 0;
   border-inline: none;
   background: transparent;
+  overflow: visible;
 }
 
-/* 极简竖版小名牌（位于左右 160px 独立通道内，永不触碰牌山、手牌与状态提示栏） */
+/* 极简竖版小名牌（《咲 -Saki-》明亮晴空蓝玻璃 + 樱粉高亮边） */
 .ba-corner-card {
   position: absolute;
   z-index: 12;
   width: 112px;
   padding: 6px;
-  border-radius: 11px;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  background: linear-gradient(155deg, rgba(12, 31, 46, 0.88), rgba(8, 22, 34, 0.92));
+  background: linear-gradient(155deg, rgba(18, 56, 94, 0.84), rgba(22, 68, 112, 0.88));
   backdrop-filter: blur(8px);
-  border: 1.5px solid rgba(217, 179, 108, 0.45);
+  border: 1.5px solid rgba(224, 242, 254, 0.72);
   color: #f8fafc;
-  box-shadow: 0 8px 20px rgba(2, 10, 18, 0.46);
+  box-shadow: 0 8px 20px rgba(10, 44, 78, 0.3);
   overflow: visible;
 }
 
 .ba-corner-card.is-self {
-  border-color: rgba(234, 179, 8, 0.9);
-  box-shadow: 0 8px 22px rgba(180, 130, 40, 0.3), inset 0 0 0 1px rgba(254, 240, 138, 0.25);
+  border-color: rgba(244, 114, 182, 0.95);
+  box-shadow:
+    0 8px 24px rgba(236, 72, 153, 0.28),
+    inset 0 0 0 1px rgba(252, 231, 243, 0.35);
 }
 
 .ba-corner-card.is-active-seat::after {
   inset: -2px;
-  border-radius: 12px;
-  border: 2px solid #facc15;
+  border-radius: 13px;
+  border: 2px solid #f472b6;
 }
 
-/* 独立外通道坐标：对家移至上方牌山右侧空位（避开右上菜单展开区域） */
+/* 独立坐标：对家放在原右上角红框位（菜单按钮已移到最右外边，互不干扰） */
 .ba-corner-top {
   top: 14px;
-  right: 400px;
+  right: 174px;
 }
 
 .ba-corner-left {
@@ -3286,7 +3552,7 @@ button:focus-visible {
   border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
-  border: 1.5px solid rgba(217, 179, 108, 0.72);
+  border: 1.5px solid rgba(186, 230, 253, 0.78);
   background: #f1f5f9;
 }
 
@@ -3310,9 +3576,9 @@ button:focus-visible {
 .ba-corner-wind-inline {
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(217, 179, 108, 0.22);
-  border: 1px solid rgba(217, 179, 108, 0.45);
-  color: #fde68a;
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  color: #e0f2fe;
   font-size: 0.66rem;
   font-weight: 800;
   flex-shrink: 0;
@@ -3415,7 +3681,8 @@ button:focus-visible {
   left: 50%;
   transform: translate(-50%, -100%);
   padding: 4px 12px;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
 }
 
 .ba-corner-emote {
@@ -3438,6 +3705,118 @@ button:focus-visible {
   }
 }
 
+/* 技能触发聊天气泡：直接从对应角色头像卡旁弹出，不遮挡牌河与中心盘 */
+.ba-skill-speech-bubble {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  width: 248px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid var(--cutin-accent, #0284c7);
+  color: #0f2947;
+  box-shadow: 0 12px 28px rgba(8, 34, 62, 0.34);
+  pointer-events: none;
+  animation: baSpeechPop 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ba-skill-speech-bubble.is-dir-right {
+  left: calc(100% + 12px);
+}
+
+.ba-skill-speech-bubble.is-dir-left {
+  right: calc(100% + 12px);
+}
+
+/* 自家（左下）：气泡朝正上方弹出，绝不遮挡手牌与状态提示栏 */
+.ba-skill-speech-bubble.is-dir-up {
+  top: auto;
+  bottom: calc(100% + 14px);
+  left: 0;
+  transform: none;
+  animation: baSpeechPopUp 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ba-skill-speech-bubble::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 2px solid var(--cutin-accent, #0284c7);
+  border-left: 2px solid var(--cutin-accent, #0284c7);
+}
+
+.ba-skill-speech-bubble.is-dir-right::before {
+  left: -7px;
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.ba-skill-speech-bubble.is-dir-left::before {
+  right: -7px;
+  transform: translateY(-50%) rotate(135deg);
+}
+
+.ba-skill-speech-bubble.is-dir-up::before {
+  top: auto;
+  bottom: -7px;
+  left: 46px;
+  transform: rotate(-135deg);
+}
+
+@keyframes baSpeechPopUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ba-skill-speech-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.ba-skill-speech-head strong {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #0f2947;
+}
+
+.ba-skill-speech-head span {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--cutin-accent, #db2777);
+}
+
+.ba-skill-speech-bubble p {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #334e6b;
+  font-weight: 600;
+}
+
+@keyframes baSpeechPop {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+}
+
 @keyframes baEmotePop {
   from {
     opacity: 0;
@@ -3446,5 +3825,360 @@ button:focus-visible {
   to {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* =========================================================
+   《咲 -Saki-》开场入场动画（纯 CSS，零媒体文件）
+   ========================================================= */
+.saki-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 22% 24%, rgba(244, 114, 182, 0.28), transparent 40%),
+    radial-gradient(circle at 80% 74%, rgba(56, 189, 248, 0.34), transparent 44%),
+    linear-gradient(145deg, #f5fbff 0%, #d8eeff 52%, #fce7f3 100%);
+  transition: opacity 420ms ease, transform 420ms ease;
+}
+
+.saki-intro.is-fading {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+.saki-intro-rays {
+  position: absolute;
+  inset: -40%;
+  background: repeating-linear-gradient(
+    -24deg,
+    rgba(255, 255, 255, 0.45) 0px,
+    rgba(255, 255, 255, 0.45) 2px,
+    transparent 2px,
+    transparent 38px
+  );
+  animation: sakiRaysSlide 2.6s linear infinite;
+  pointer-events: none;
+}
+
+.saki-intro-ring {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  border: 3px solid rgba(236, 72, 153, 0.55);
+  box-shadow: 0 0 0 18px rgba(56, 189, 248, 0.14);
+  animation: sakiRingBurst 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.saki-intro-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.saki-intro-diamond {
+  width: 112px;
+  height: 112px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  border: 3px solid #ec4899;
+  background: linear-gradient(145deg, #ffffff 0%, #fff1f7 100%);
+  box-shadow:
+    0 0 0 8px rgba(255, 255, 255, 0.8),
+    0 0 0 11px rgba(56, 189, 248, 0.5),
+    0 20px 44px rgba(2, 132, 199, 0.25);
+  animation: sakiDiamondIn 720ms cubic-bezier(0.2, 1.15, 0.32, 1) both;
+}
+
+.saki-intro-diamond span {
+  display: inline-block;
+  transform: rotate(-45deg);
+  font-family: 'Noto Serif SC', 'STLiti', serif;
+  font-size: 3.4rem;
+  font-weight: 900;
+  color: #db2777;
+}
+
+.saki-intro-title {
+  margin: 12px 0 0;
+  font-family: 'Noto Serif SC', 'Microsoft YaHei', serif;
+  font-size: clamp(2.8rem, 6vw, 4rem);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #0f2947;
+  text-shadow: 0 4px 0 rgba(255, 255, 255, 0.92);
+  animation: sakiTextRise 620ms 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.saki-intro-title em {
+  font-style: italic;
+  background: linear-gradient(90deg, #0284c7, #ec4899);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.saki-intro-sub {
+  margin: 0;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #0369a1;
+  animation: sakiTextRise 620ms 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.saki-intro-skip {
+  position: absolute;
+  bottom: 24px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(15, 41, 71, 0.52);
+}
+
+@keyframes sakiRaysSlide {
+  from {
+    transform: translateX(-38px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes sakiRingBurst {
+  from {
+    opacity: 0.9;
+    transform: scale(0.35);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+
+@keyframes sakiDiamondIn {
+  from {
+    opacity: 0;
+    transform: rotate(-18deg) scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(45deg) scale(1);
+  }
+}
+
+@keyframes sakiTextRise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* =========================================================
+   页面切换 & 主页按钮点击入场动画（纯 CSS，丝滑轻快）
+   ========================================================= */
+.saki-page-enter {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  animation: sakiPageEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.saki-table-enter {
+  width: 100vw;
+  height: 100vh;
+  animation: sakiTableEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ba-shell.is-lobby-theme .ba-menu-tile {
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 170ms ease,
+    border-color 170ms ease,
+    background-color 170ms ease;
+}
+
+.ba-shell.is-lobby-theme .ba-menu-tile:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 26px rgba(236, 72, 153, 0.16);
+}
+
+.ba-shell.is-lobby-theme .ba-menu-tile:active {
+  transform: translateY(-1px) scale(0.97);
+}
+
+@keyframes sakiPageEnter {
+  from {
+    opacity: 0;
+    transform: translateX(22px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes sakiTableEnter {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* =========================================================
+   对局内精致动效（回合呼吸光 / 立直脉冲 / 摸牌弹入 / 鸣牌和牌按钮律动 / 结算登场）
+   ========================================================= */
+/* 零闪烁稳重版：保留柔和常亮光晕标识当前回合与最新出牌，绝不频闪晃眼 */
+.ba-corner-card.is-active-seat::after {
+  box-shadow: 0 0 10px 1px rgba(244, 114, 182, 0.45);
+}
+
+.ba-corner-riichi-tag {
+  animation: baRiichiPop 240ms cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+
+.th-call-btn {
+  animation: thCallBtnPop 190ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  transition: transform 130ms ease, filter 130ms ease, box-shadow 130ms ease;
+}
+
+.th-call-btn.is-win {
+  animation: thCallBtnPop 200ms cubic-bezier(0.22, 1.2, 0.36, 1) both, thWinBtnGlow 1.15s 200ms ease-in-out infinite;
+}
+
+.th-call-btn.is-riichi {
+  animation: thCallBtnPop 200ms cubic-bezier(0.22, 1.2, 0.36, 1) both, thRiichiBtnGlow 1.4s 200ms ease-in-out infinite;
+}
+
+.th-call-btn:active {
+  transform: scale(0.95);
+}
+
+.th-result-backdrop {
+  animation: thBackdropFade 220ms ease both;
+}
+
+.th-result-card {
+  animation: thResultPop 300ms cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+
+@keyframes baTurnBorderPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(244, 114, 182, 0.52);
+  }
+  50% {
+    box-shadow: 0 0 14px 3px rgba(244, 114, 182, 0.72);
+  }
+}
+
+@keyframes baEdgePulse {
+  0%, 100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes baRiichiPop {
+  from {
+    opacity: 0;
+    transform: scale(0.55) translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes baRiichiGlow {
+  0%, 100% {
+    box-shadow: 0 2px 6px rgba(220, 38, 38, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 12px 2px rgba(248, 113, 113, 0.8);
+  }
+}
+
+@keyframes thLatestTileDrop {
+  from {
+    opacity: 0.45;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes thCallBtnPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes thWinBtnGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(236, 72, 153, 0.5), 0 6px 14px rgba(220, 38, 38, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(244, 114, 182, 0), 0 8px 20px rgba(236, 72, 153, 0.65);
+  }
+}
+
+@keyframes thRiichiBtnGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes thBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes thResultPop {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
   }
 }

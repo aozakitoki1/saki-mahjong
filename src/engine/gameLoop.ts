@@ -2456,24 +2456,55 @@ export function resolveAiCallsOnOffer(state: MatchState): MatchState {
     );
   }
 
-  // 2. 碰 / 大明杠（宫永咲 AI 见大明杠必定开杠以发动岭上开花！）
+  // 2. 碰 / 大明杠（进阶/雀圣 AI 在面对他家立直时不再盲目鸣牌拆现物，除非破除地狱一向听或自身已听牌）
   if (!offer.isChankan) {
+    const isSmartAi =
+      state.rules.aiDifficulty === 'hard' || state.rules.aiDifficulty === 'master';
+    const shouldSkipOpenCallForDefense = (seatIndex: number): boolean => {
+      if (!isSmartAi) return false;
+      const pl = state.players[seatIndex];
+      if (state.rules.enableSuperpowers && pl.komakiWarGodTurns > 0) return false;
+      const mustBreakHell =
+        state.rules.enableSuperpowers &&
+        state.haiteiDomainOwner !== null &&
+        pl.melds.length === 0 &&
+        pl.character.id !== 'nodoka';
+      if (mustBreakHell) return false;
+      const hasRiichiThreat = state.players.some(
+        (other) =>
+          other.seatIndex !== seatIndex &&
+          other.isRiichi &&
+          !(
+            state.rules.enableSuperpowers &&
+            (other.mahoCopiedCharId ?? other.character.id) === 'momoko' &&
+            pl.character.id !== 'nodoka' &&
+            !(pl.character.id === 'mihoko' && pl.mihokoRightEyeOpen)
+          ),
+      );
+      if (!hasRiichiThreat) return false;
+      // 距离听牌 2 向听及以上时严格放弃吃碰明杠，保留手牌现物防守
+      return calculateShanten(pl.hand, pl.melds) >= 2;
+    };
+
     for (const opt of aiOpts) {
       const charId = state.players[opt.seatIndex].character.id;
+      const skipForDefense = shouldSkipOpenCallForDefense(opt.seatIndex);
       if (
         opt.canDaiminkan &&
+        !skipForDefense &&
         ((state.rules.enableSuperpowers && charId === 'saki') ||
           shouldAiCallPon(state, opt.seatIndex, offer.tile))
       ) {
         return executeDaiminkan(state, opt.seatIndex);
       }
-      if (opt.canPon && shouldAiCallPon(state, opt.seatIndex, offer.tile)) {
+      if (opt.canPon && !skipForDefense && shouldAiCallPon(state, opt.seatIndex, offer.tile)) {
         return executePon(state, opt.seatIndex);
       }
     }
 
     // 3. 吃牌
     for (const opt of aiOpts) {
+      if (shouldSkipOpenCallForDefense(opt.seatIndex)) continue;
       const chi = chooseAiChiOption(state, opt.seatIndex, opt);
       if (chi) {
         return executeChi(state, opt.seatIndex, chi.id);

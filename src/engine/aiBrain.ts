@@ -87,11 +87,21 @@ function assessThreats(
       state.rules.enableSuperpowers && oppEff === 'momoko' && !immuneToStealth;
 
     const isDealer = opp.seatWind === 'east';
+    const hasKanMeld = opp.melds.some(
+      (m) => m.type === 'ankan' || m.type === 'daiminkan' || m.type === 'kakan',
+    );
     let weight = 0;
     if (opp.isRiichi && !isStealthHidden) {
       weight = isDealer ? 1.45 : 1.0;
-    } else if (!isStealthHidden && opp.melds.length >= 2) {
-      weight = opp.melds.length >= 3 ? (isDealer ? 0.95 : 0.72) : isDealer ? 0.62 : 0.45;
+    } else if (!isStealthHidden && (opp.melds.length >= 2 || hasKanMeld)) {
+      weight =
+        opp.melds.length >= 3 || (hasKanMeld && opp.melds.length >= 2)
+          ? isDealer
+            ? 1.15
+            : 0.85
+          : isDealer
+            ? 0.72
+            : 0.52;
     } else if (!isStealthHidden && opp.melds.length === 1 && state.liveWall.length <= 36) {
       weight = 0.25;
     }

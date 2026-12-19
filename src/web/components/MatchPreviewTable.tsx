@@ -1177,6 +1177,26 @@ export function MatchPreviewTable({
         )}
 
         {shout && <div className="ba-call-shout-pill ba-corner-shout">{shout}</div>}
+        {activeCutIn && activeCutIn.seatIndex === player.seatIndex && (
+          <div
+            key={activeCutIn.id}
+            className={`ba-skill-speech-bubble ${
+              corner === 'bottom'
+                ? 'is-dir-up'
+                : corner === 'left'
+                  ? 'is-dir-right'
+                  : 'is-dir-left'
+            }`}
+            style={{ '--cutin-accent': activeCutIn.accentColor } as React.CSSProperties}
+            aria-live="polite"
+          >
+            <div className="ba-skill-speech-head">
+              <strong>{activeCutIn.characterName}</strong>
+              <span>【{activeCutIn.abilityName}】</span>
+            </div>
+            <p>{activeCutIn.quote}</p>
+          </div>
+        )}
         {emote && (
           <div key={emote.ts} className="ba-emote-bubble ba-corner-emote" role="status">
             <span>{emote.emoji}</span>
@@ -1282,24 +1302,7 @@ export function MatchPreviewTable({
             </div>
           )}
 
-          {/* 超能力 Cut-in 动画横幅（不阻挡牌桌操作） */}
-          {activeCutIn && (
-            <div
-              key={activeCutIn.id}
-              className="th-cutin-banner"
-              style={{ '--cutin-accent': activeCutIn.accentColor } as React.CSSProperties}
-              aria-live="polite"
-            >
-              <div className="th-cutin-emblem">{activeCutIn.characterName.slice(-1)}</div>
-              <div className="th-cutin-body">
-                <div className="th-cutin-top">
-                  <strong>{activeCutIn.characterName}</strong>
-                  <span className="th-cutin-skill">【{activeCutIn.abilityName}】</span>
-                </div>
-                <p className="th-cutin-quote">{activeCutIn.quote}</p>
-              </div>
-            </div>
-          )}
+          {/* 超能力台词已改为从对应角色头像旁弹出的聊天气泡（不挡牌河） */}
           {/* 左上角：局数、本场与 5 枚宝牌指示槽 */}
           <div className="th-hud-tl">
             <div className="th-hud-round">
