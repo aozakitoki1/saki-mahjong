@@ -542,3 +542,61 @@ export function buildMatchSeats(
 
   return SEAT_WINDS.map((wind) => seated.find((p) => p.seatWind === wind)!);
 }
+
+/** 联机开房专用：将 1~4 位真人玩家与空位 AI 组合成 4 人随机风位牌桌 */
+export function buildMultiplayerSeats(
+  humanPlayers: { clientId: string; displayName: string; characterId: CharacterId }[],
+  startingPoints: number,
+  allowDuplicateAiCharacters: boolean,
+): { seats: SeatedPlayer[]; seatByClientId: Record<string, number> } {
+  const clampedHumans = humanPlayers.slice(0, 4);
+  const usedIds = new Set<CharacterId>(
+    allowDuplicateAiCharacters ? [] : clampedHumans.map((h) => h.characterId),
+  );
+  const aiNeeded = Math.max(0, 4 - clampedHumans.length);
+  const availableAi = shuffle(
+    allowDuplicateAiCharacters
+      ? [...CHARACTERS]
+      : CHARACTERS.filter((c) => !usedIds.has(c.id)),
+  );
+
+  const aiChars: CharacterProfile[] = [];
+  for (let i = 0; i < aiNeeded; i++) {
+    aiChars.push(
+      availableAi[i] ?? CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)],
+    );
+  }
+
+  const randomizedWinds = shuffle(SEAT_WINDS);
+  const rawPlayers: (Omit<SeatedPlayer, 'seatWind'> & { clientId?: string })[] = [
+    ...clampedHumans.map((h) => ({
+      clientId: h.clientId,
+      isHuman: true,
+      displayName: h.displayName,
+      character: CHARACTER_MAP[h.characterId],
+      points: startingPoints,
+    })),
+    ...aiChars.map((char, idx) => ({
+      isHuman: false,
+      displayName: `AI ${idx + 1} · ${char.name}`,
+      character: char,
+      points: startingPoints,
+    })),
+  ];
+
+  const withWinds = rawPlayers.map((p, idx) => ({
+    ...p,
+    seatWind: randomizedWinds[idx],
+  }));
+
+  const ordered = SEAT_WINDS.map((w) => withWinds.find((p) => p.seatWind === w)!);
+  const seatByClientId: Record<string, number> = {};
+  ordered.forEach((entry, seatIdx) => {
+    if (entry.clientId) {
+      seatByClientId[entry.clientId] = seatIdx;
+    }
+  });
+
+  const seats: SeatedPlayer[] = ordered.map(({ clientId: _cid, ...rest }) => rest);
+  return { seats, seatByClientId };
+}

@@ -1,0 +1,650 @@
+import { WebSocketServer, WebSocket } from 'ws';
+import { buildMultiplayerSeats, CHARACTER_MAP } from '../src/engine/characters';
+import {
+  activateTokiFutureRewrite,
+  advanceToNextRound,
+  createNewMatch,
+  decideAiAction,
+  declareKyuushuKyuuhai,
+  declareTsumo,
+  drawForNextSeat,
+  drawRinshanForSeat,
+  executeChi,
+  executeDaiminkan,
+  executePon,
+  executeSelfKan,
+  performDiscard,
+  resolveAiCallsOnOffer,
+  settleRonWinners,
+  type MatchState,
+} from '../src/engine/gameLoop';
+import type {
+  AiPullingBroadcast,
+  ClientMessage,
+  GameActionPayload,
+  RoomMember,
+  RoomSnapshot,
+  ServerMessage,
+} from '../src/engine/multiplayerTypes';
+import { DEFAULT_ROOM_RULES } from '../src/engine/rules';
+import type { CharacterId, RoomRules } from '../src/engine/types';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+interface ConnectedClient {
+  id: string;
+  ws: WebSocket;
+  roomCode: string | null;
+}
+
+type HumanCallChoice =
+  | { type: 'ron' }
+  | { type: 'pon' }
+  | { type: 'daiminkan' }
+  | { type: 'chi'; chiOptionId: string }
+  | { type: 'skip' };
+
+interface ActiveRoom {
+  roomCode: string;
+  hostClientId: string;
+  rules: RoomRules;
+  status: 'waiting' | 'playing';
+  members: RoomMember[];
+  match: MatchState | null;
+  aiPulling: AiPullingBroadcast | null;
+  /** 本次鸣牌窗口内各真人玩家的响应缓存（支持 2~4 名真人同时抉择与一炮多响） */
+  callOfferKey: string | null;
+  callResponses: Map<number, HumanCallChoice>;
+  thinkTimer: NodeJS.Timeout | null;
+  commitTimer: NodeJS.Timeout | null;
+}
+
+const clients = new Map<string, ConnectedClient>();
+const rooms = new Map<string, ActiveRoom>();
+
+let clientSeq = 1;
+
+function makeClientId(): string {
+  return `p_${Date.now().toString(36)}_${clientSeq++}`;
+}
+
+function generateRoomCode(): string {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  return `S${Date.now().toString().slice(-5)}`;
+}
+
+function sendMsg(ws: WebSocket, msg: ServerMessage): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+function sendError(ws: WebSocket, message: string): void {
+  sendMsg(ws, { type: 'error', message });
+}
+
+function toRoomSnapshot(room: ActiveRoom): RoomSnapshot {
+  return {
+    roomCode: room.roomCode,
+    hostClientId: room.hostClientId,
+    rules: room.rules,
+    status: room.status,
+    members: room.members.map((m) => ({ ...m })),
+  };
+}
+
+function broadcastRoomState(room: ActiveRoom): void {
+  const snap = toRoomSnapshot(room);
+  for (const member of room.members) {
+    const cli = clients.get(member.clientId);
+    if (cli) {
+      sendMsg(cli.ws, { type: 'room_state', room: snap });
+    }
+  }
+}
+
+function broadcastMatchState(room: ActiveRoom): void {
+  if (!room.match) return;
+  for (const member of room.members) {
+    if (!member.connected || member.seatIndex === null) continue;
+    const cli = clients.get(member.clientId);
+    if (cli) {
+      sendMsg(cli.ws, {
+        type: 'match_state',
+        match: room.match,
+        viewerSeatIndex: member.seatIndex,
+        aiPulling: room.aiPulling,
+      });
+    }
+  }
+}
+
+function clearRoomTimers(room: ActiveRoom): void {
+  if (room.thinkTimer) {
+    clearTimeout(room.thinkTimer);
+    room.thinkTimer = null;
+  }
+  if (room.commitTimer) {
+    clearTimeout(room.commitTimer);
+    room.commitTimer = null;
+  }
+  room.aiPulling = null;
+}
+
+function resetCallBufferIfOfferChanged(room: ActiveRoom): void {
+  const offer = room.match?.phase === 'awaiting_call' ? room.match.pendingCallOffer : null;
+  const nextKey = offer ? `${offer.fromSeatIndex}-${offer.tile.id}-${offer.isChankan}` : null;
+  if (nextKey !== room.callOfferKey) {
+    room.callOfferKey = nextKey;
+    room.callResponses.clear();
+  }
+}
+
+function commitMatchUpdate(room: ActiveRoom, nextMatch: MatchState): void {
+  clearRoomTimers(room);
+  room.match = nextMatch;
+  resetCallBufferIfOfferChanged(room);
+  broadcastMatchState(room);
+  scheduleServerAiTurn(room);
+}
+
+/** 解决所有真人已表态后的鸣牌 / 荣和窗口（严格遵守：一炮多响 > 碰/大明杠 > 吃 > 摸牌） */
+function resolvePendingCallWindow(room: ActiveRoom): void {
+  const match = room.match;
+  if (!match || match.phase !== 'awaiting_call' || !match.pendingCallOffer) return;
+  const offer = match.pendingCallOffer;
+
+  // 若有真人玩家跳过荣和，先把振听状态落盘
+  const nextPlayers = [...match.players] as MatchState['players'];
+  let furitenUpdated = false;
+  for (const opt of offer.options) {
+    const choice = room.callResponses.get(opt.seatIndex);
+    if (choice && choice.type !== 'ron' && opt.canRon) {
+      const target = nextPlayers[opt.seatIndex];
+      nextPlayers[opt.seatIndex] = {
+        ...target,
+        tempFuriten: true,
+        riichiFuriten: target.isRiichi ? true : target.riichiFuriten,
+      };
+      furitenUpdated = true;
+    }
+  }
+  const workingMatch: MatchState = furitenUpdated
+    ? { ...match, players: nextPlayers }
+    : match;
+
+  // 1. 最高优先级：荣和（真人选荣和 + AI 凡可荣和均一起结算一炮多响）
+  const ronWinners: number[] = [];
+  for (const opt of offer.options) {
+    const pl = workingMatch.players[opt.seatIndex];
+    if (!opt.canRon) continue;
+    if (pl.isHuman) {
+      if (room.callResponses.get(opt.seatIndex)?.type === 'ron') {
+        ronWinners.push(opt.seatIndex);
+      }
+    } else {
+      ronWinners.push(opt.seatIndex);
+    }
+  }
+  if (ronWinners.length > 0) {
+    commitMatchUpdate(room, settleRonWinners(workingMatch, ronWinners));
+    return;
+  }
+
+  // 2. 次优先级：真人碰 / 大明杠
+  if (!offer.isChankan) {
+    for (const opt of offer.options) {
+      const choice = room.callResponses.get(opt.seatIndex);
+      if (choice?.type === 'daiminkan' && opt.canDaiminkan) {
+        commitMatchUpdate(room, executeDaiminkan(workingMatch, opt.seatIndex));
+        return;
+      }
+      if (choice?.type === 'pon' && opt.canPon) {
+        commitMatchUpdate(room, executePon(workingMatch, opt.seatIndex));
+        return;
+      }
+    }
+
+    // 3. 真人吃牌（若无 AI 要碰/大明杠，则执行真人吃；先让 AI 判断是否碰/杠）
+    const aiOnlyOpts = offer.options.filter((o) => !workingMatch.players[o.seatIndex].isHuman);
+    const humanChiEntry = offer.options.find(
+      (o) => room.callResponses.get(o.seatIndex)?.type === 'chi',
+    );
+    if (humanChiEntry) {
+      const chiChoice = room.callResponses.get(humanChiEntry.seatIndex) as {
+        type: 'chi';
+        chiOptionId: string;
+      };
+      // 如果有 AI 能碰/大明杠且想碰/杠，碰/杠优先级高于吃
+      if (aiOnlyOpts.some((o) => o.canPon || o.canDaiminkan)) {
+        const aiTried = resolveAiCallsOnOffer({
+          ...workingMatch,
+          pendingCallOffer: {
+            ...offer,
+            options: aiOnlyOpts.map((o) => ({ ...o, chiOptions: [] })),
+          },
+        });
+        // 若 AI 真的执行了碰/杠（lastAnnouncement 变化或已进入 awaiting_discard 且非下家摸牌），直接采用
+        if (
+          aiTried.phase === 'awaiting_discard' &&
+          aiTried.players[aiTried.currentTurn].melds.length >
+            workingMatch.players[aiTried.currentTurn].melds.length
+        ) {
+          commitMatchUpdate(room, aiTried);
+          return;
+        }
+      }
+      commitMatchUpdate(room, executeChi(workingMatch, humanChiEntry.seatIndex, chiChoice.chiOptionId));
+      return;
+    }
+
+    // 4. 所有真人都跳过了 -> 交给剩余 AI 决策（吃/碰/杠或进入下一巡摸牌）
+    if (aiOnlyOpts.length > 0) {
+      commitMatchUpdate(
+        room,
+        resolveAiCallsOnOffer({
+          ...workingMatch,
+          pendingCallOffer: { ...offer, options: aiOnlyOpts },
+        }),
+      );
+      return;
+    }
+  }
+
+  // 5. 全员跳过（包含加杠抢杠被跳过）
+  if (offer.pendingKakanSeat !== null) {
+    commitMatchUpdate(
+      room,
+      drawRinshanForSeat({ ...workingMatch, pendingCallOffer: null }, offer.pendingKakanSeat),
+    );
+    return;
+  }
+  commitMatchUpdate(
+    room,
+    drawForNextSeat(
+      { ...workingMatch, pendingCallOffer: null },
+      (offer.fromSeatIndex + 1) % 4,
+    ),
+  );
+}
+
+function scheduleServerAiTurn(room: ActiveRoom): void {
+  clearRoomTimers(room);
+  const match = room.match;
+  if (!match || match.phase === 'round_over' || match.phase === 'match_over') return;
+
+  // 1. 鸣牌询问阶段：若没有任何在线真人位于 options 中，延迟 460ms 由 AI 自动决策
+  if (match.phase === 'awaiting_call' && match.pendingCallOffer) {
+    const pendingHumans = match.pendingCallOffer.options.filter(
+      (o) => match.players[o.seatIndex].isHuman && !room.callResponses.has(o.seatIndex),
+    );
+    if (pendingHumans.length === 0) {
+      room.thinkTimer = setTimeout(() => {
+        resolvePendingCallWindow(room);
+      }, 420);
+    }
+    return;
+  }
+
+  // 2. 出牌阶段：若当前行动者是 AI（或已掉线由 AI 托管的座位）
+  if (match.phase === 'awaiting_discard') {
+    const actor = match.players[match.currentTurn];
+    if (actor.isHuman) return;
+
+    room.thinkTimer = setTimeout(() => {
+      if (!room.match || room.match.phase !== 'awaiting_discard') return;
+      const decision = decideAiAction(room.match);
+      if (decision.type === 'tsumo') {
+        commitMatchUpdate(room, declareTsumo(room.match, decision.seatIndex));
+        return;
+      }
+      if (decision.type === 'self_kan') {
+        commitMatchUpdate(room, executeSelfKan(room.match, decision.seatIndex, decision.optionId));
+        return;
+      }
+      if (decision.type === 'toki_rewrite') {
+        commitMatchUpdate(room, activateTokiFutureRewrite(room.match, decision.seatIndex));
+        return;
+      }
+      if (decision.type === 'discard') {
+        room.aiPulling = {
+          seatIndex: decision.seatIndex,
+          handIndex: decision.handIndex,
+          tsumogiri: decision.tsumogiri,
+        };
+        broadcastMatchState(room);
+
+        room.commitTimer = setTimeout(() => {
+          if (!room.match) return;
+          const next = performDiscard(room.match, decision.seatIndex, decision.tileId, {
+            declareRiichi: decision.declareRiichi,
+          });
+          commitMatchUpdate(room, next);
+        }, 500);
+      }
+    }, 720);
+  }
+}
+
+function startRoomMatch(room: ActiveRoom): void {
+  clearRoomTimers(room);
+  const activeHumans = room.members.filter((m) => m.connected);
+  if (activeHumans.length === 0) return;
+
+  const { seats, seatByClientId } = buildMultiplayerSeats(
+    activeHumans.map((m) => ({
+      clientId: m.clientId,
+      displayName: m.nickname,
+      characterId: m.characterId,
+    })),
+    room.rules.startingPoints,
+    room.rules.allowDuplicateAiCharacters,
+  );
+
+  for (const m of room.members) {
+    m.seatIndex = seatByClientId[m.clientId] ?? null;
+  }
+
+  room.status = 'playing';
+  room.match = createNewMatch(seats, room.rules);
+  room.callOfferKey = null;
+  room.callResponses.clear();
+
+  broadcastRoomState(room);
+  broadcastMatchState(room);
+  scheduleServerAiTurn(room);
+}
+
+function handleGameAction(client: ConnectedClient, action: GameActionPayload): void {
+  if (!client.roomCode) return;
+  const room = rooms.get(client.roomCode);
+  if (!room || !room.match) return;
+
+  const member = room.members.find((m) => m.clientId === client.id);
+  if (!member || member.seatIndex === null) return;
+  const seatIdx = member.seatIndex;
+  const match = room.match;
+
+  if (action.kind === 'next_round') {
+    if (match.phase === 'round_over') {
+      commitMatchUpdate(room, advanceToNextRound(match));
+    }
+    return;
+  }
+
+  if (action.kind === 'rematch') {
+    if (room.hostClientId !== client.id) {
+      sendError(client.ws, '仅房主可以开启新一局联机对局');
+      return;
+    }
+    startRoomMatch(room);
+    return;
+  }
+
+  // 出牌阶段动作（仅当前行动座位合法）
+  if (match.phase === 'awaiting_discard') {
+    if (match.currentTurn !== seatIdx) return;
+
+    if (action.kind === 'discard') {
+      const next = performDiscard(match, seatIdx, action.tileId, {
+        declareRiichi: action.declareRiichi,
+        autoSort: action.autoSort ?? true,
+      });
+      if (next !== match) commitMatchUpdate(room, next);
+      return;
+    }
+    if (action.kind === 'tsumo') {
+      const next = declareTsumo(match, seatIdx);
+      if (next !== match) commitMatchUpdate(room, next);
+      return;
+    }
+    if (action.kind === 'self_kan') {
+      const next = executeSelfKan(match, seatIdx, action.optionId);
+      if (next !== match) commitMatchUpdate(room, next);
+      return;
+    }
+    if (action.kind === 'kyuushu') {
+      const next = declareKyuushuKyuuhai(match, seatIdx);
+      if (next !== match) commitMatchUpdate(room, next);
+      return;
+    }
+    if (action.kind === 'toki_rewrite') {
+      const next = activateTokiFutureRewrite(match, seatIdx);
+      if (next !== match) commitMatchUpdate(room, next);
+      return;
+    }
+    return;
+  }
+
+  // 鸣牌 / 荣和响应阶段（支持多名真人同时操作）
+  if (match.phase === 'awaiting_call' && match.pendingCallOffer) {
+    const seatOpt = match.pendingCallOffer.options.find((o) => o.seatIndex === seatIdx);
+    if (!seatOpt) return;
+
+    if (action.kind === 'ron' && seatOpt.canRon) {
+      room.callResponses.set(seatIdx, { type: 'ron' });
+    } else if (action.kind === 'pon' && seatOpt.canPon) {
+      room.callResponses.set(seatIdx, { type: 'pon' });
+    } else if (action.kind === 'daiminkan' && seatOpt.canDaiminkan) {
+      room.callResponses.set(seatIdx, { type: 'daiminkan' });
+    } else if (action.kind === 'chi') {
+      if (!seatOpt.chiOptions.some((c) => c.id === action.chiOptionId)) return;
+      room.callResponses.set(seatIdx, { type: 'chi', chiOptionId: action.chiOptionId });
+    } else if (action.kind === 'skip_call') {
+      room.callResponses.set(seatIdx, { type: 'skip' });
+    } else {
+      return;
+    }
+
+    // 检查是否所有有资格响应的在线真人都已提交抉择
+    const stillWaiting = match.pendingCallOffer.options.some(
+      (o) => match.players[o.seatIndex].isHuman && !room.callResponses.has(o.seatIndex),
+    );
+    if (!stillWaiting) {
+      resolvePendingCallWindow(room);
+    }
+  }
+}
+
+function removeClientFromRoom(client: ConnectedClient): void {
+  if (!client.roomCode) return;
+  const room = rooms.get(client.roomCode);
+  client.roomCode = null;
+  if (!room) return;
+
+  if (room.status === 'waiting') {
+    room.members = room.members.filter((m) => m.clientId !== client.id);
+    if (room.members.length === 0) {
+      clearRoomTimers(room);
+      rooms.delete(room.roomCode);
+      return;
+    }
+    if (room.hostClientId === client.id) {
+      room.hostClientId = room.members[0].clientId;
+      room.members[0].ready = true;
+    }
+    broadcastRoomState(room);
+    return;
+  }
+
+  // 对局中掉线/退出：标记断线并无缝交由 AI 接管，防止卡死其他好友
+  const member = room.members.find((m) => m.clientId === client.id);
+  if (member) {
+    member.connected = false;
+    if (room.match && member.seatIndex !== null) {
+      const seatIdx = member.seatIndex;
+      const nextPlayers = [...room.match.players] as MatchState['players'];
+      nextPlayers[seatIdx] = {
+        ...nextPlayers[seatIdx],
+        isHuman: false,
+        displayName: `${nextPlayers[seatIdx].displayName}（AI托管）`,
+      };
+      room.match = { ...room.match, players: nextPlayers };
+    }
+  }
+
+  const remainingConnected = room.members.filter((m) => m.connected);
+  if (remainingConnected.length === 0) {
+    clearRoomTimers(room);
+    rooms.delete(room.roomCode);
+    return;
+  }
+
+  if (room.hostClientId === client.id) {
+    room.hostClientId = remainingConnected[0].clientId;
+  }
+
+  broadcastRoomState(room);
+  broadcastMatchState(room);
+  scheduleServerAiTurn(room);
+}
+
+function sanitizeCharacterId(id: string): CharacterId {
+  return (id in CHARACTER_MAP ? id : 'saki') as CharacterId;
+}
+
+const wss = new WebSocketServer({ host: '0.0.0.0', port: PORT });
+
+wss.on('listening', () => {
+  console.log(`[saki-mahjong] Multiplayer WebSocket server listening on ws://0.0.0.0:${PORT}`);
+});
+
+wss.on('connection', (ws) => {
+  const client: ConnectedClient = {
+    id: makeClientId(),
+    ws,
+    roomCode: null,
+  };
+  clients.set(client.id, client);
+  sendMsg(ws, { type: 'welcome', clientId: client.id });
+
+  ws.on('message', (raw) => {
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(raw.toString()) as ClientMessage;
+    } catch {
+      sendError(ws, '消息格式无效');
+      return;
+    }
+
+    if (msg.type === 'create_room') {
+      removeClientFromRoom(client);
+      const roomCode = generateRoomCode();
+      const room: ActiveRoom = {
+        roomCode,
+        hostClientId: client.id,
+        rules: { ...DEFAULT_ROOM_RULES, ...msg.rules },
+        status: 'waiting',
+        members: [
+          {
+            clientId: client.id,
+            nickname: (msg.nickname || '雀士1').trim().slice(0, 14) || '雀士1',
+            characterId: sanitizeCharacterId(msg.characterId),
+            ready: true,
+            connected: true,
+            seatIndex: null,
+          },
+        ],
+        match: null,
+        aiPulling: null,
+        callOfferKey: null,
+        callResponses: new Map(),
+        thinkTimer: null,
+        commitTimer: null,
+      };
+      rooms.set(roomCode, room);
+      client.roomCode = roomCode;
+      broadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'join_room') {
+      const code = (msg.roomCode || '').trim().toUpperCase();
+      const room = rooms.get(code);
+      if (!room) {
+        sendError(ws, `未找到房间「${code || '空'}」，请检查 6 位房号`);
+        return;
+      }
+      if (room.status !== 'waiting') {
+        sendError(ws, '该房间对局已经开始，暂不可中途加入');
+        return;
+      }
+      if (room.members.length >= 4) {
+        sendError(ws, '房间已满（4/4）');
+        return;
+      }
+
+      removeClientFromRoom(client);
+      const fallbackNick = `雀士${room.members.length + 1}`;
+      room.members.push({
+        clientId: client.id,
+        nickname: (msg.nickname || fallbackNick).trim().slice(0, 14) || fallbackNick,
+        characterId: sanitizeCharacterId(msg.characterId),
+        ready: true,
+        connected: true,
+        seatIndex: null,
+      });
+      client.roomCode = code;
+      broadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'update_member') {
+      if (!client.roomCode) return;
+      const room = rooms.get(client.roomCode);
+      if (!room || room.status !== 'waiting') return;
+      const member = room.members.find((m) => m.clientId === client.id);
+      if (!member) return;
+      if (msg.characterId) member.characterId = sanitizeCharacterId(msg.characterId);
+      if (typeof msg.ready === 'boolean') member.ready = msg.ready;
+      if (typeof msg.nickname === 'string' && msg.nickname.trim()) {
+        member.nickname = msg.nickname.trim().slice(0, 14);
+      }
+      broadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'update_rules') {
+      if (!client.roomCode) return;
+      const room = rooms.get(client.roomCode);
+      if (!room || room.status !== 'waiting' || room.hostClientId !== client.id) return;
+      room.rules = { ...DEFAULT_ROOM_RULES, ...msg.rules };
+      broadcastRoomState(room);
+      return;
+    }
+
+    if (msg.type === 'start_match') {
+      if (!client.roomCode) return;
+      const room = rooms.get(client.roomCode);
+      if (!room || room.status !== 'waiting') return;
+      if (room.hostClientId !== client.id) {
+        sendError(ws, '仅房主可以开始联机对局');
+        return;
+      }
+      startRoomMatch(room);
+      return;
+    }
+
+    if (msg.type === 'leave_room') {
+      removeClientFromRoom(client);
+      sendMsg(ws, { type: 'room_state', room: null });
+      return;
+    }
+
+    if (msg.type === 'game_action') {
+      handleGameAction(client, msg.action);
+    }
+  });
+
+  ws.on('close', () => {
+    removeClientFromRoom(client);
+    clients.delete(client.id);
+  });
+});

@@ -1492,7 +1492,7 @@ export function performDiscard(
 }
 
 /** 岭上补牌（接入宫永咲【岭上开花】：未听牌补有效张，听牌必岭上开花） */
-function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
+export function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
   if (state.totalKans >= 4 || state.liveWall.length === 0) {
     return finishWithExhaustiveDraw(state);
   }
@@ -2242,7 +2242,7 @@ export function declareTsumo(state: MatchState, seatIndex: number): MatchState {
 }
 
 /** 统一结算单人荣和 / 一炮双响 / 一炮三响（场上立直棒归头跳顺位最靠前的和牌家，本场按各和牌家计） */
-function settleRonWinners(state: MatchState, rawWinnerIndices: number[]): MatchState {
+export function settleRonWinners(state: MatchState, rawWinnerIndices: number[]): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer) return state;
 

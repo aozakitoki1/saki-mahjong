@@ -197,6 +197,10 @@ button:focus-visible {
   gap: 14px;
 }
 
+.ba-menu-row.ba-menu-row-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .ba-menu-tile {
   display: flex;
   flex-direction: column;
@@ -2344,6 +2348,289 @@ button:focus-visible {
 
 .th-call-btn.is-skill:hover {
   filter: brightness(1.08);
+}
+
+/* === M5 多人联机友人房（碧蓝档案明亮风） === */
+.ba-ws-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.ba-ws-pill.is-online {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.ba-ws-pill.is-offline {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.ba-mp-error {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fee2e2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.ba-mp-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ba-mp-card {
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  box-shadow: var(--ba-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ba-mp-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.02rem;
+  color: var(--ba-cyan-deep);
+}
+
+.ba-mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ba-mp-field span {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ba-ink-soft);
+}
+
+.ba-mp-field input {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--ba-line);
+  background: #f8fbff;
+  color: var(--ba-ink);
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+
+.ba-mp-field input:focus {
+  outline: none;
+  border-color: var(--ba-cyan);
+}
+
+.ba-mp-code-input {
+  letter-spacing: 0.24em;
+  font-size: 1.15rem !important;
+  font-weight: 800 !important;
+  text-transform: uppercase;
+}
+
+.ba-mp-rule-preview {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f0f8ff;
+  border: 1px solid #d4e8fb;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ba-ink);
+}
+
+.ba-mp-rule-preview small,
+.ba-mp-tip {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ba-ink-soft);
+  font-weight: 500;
+}
+
+.ba-mp-room-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ba-mp-room-banner {
+  padding: 16px 20px;
+  border-radius: 15px;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.ba-mp-code-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ba-mp-code-box span {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ba-ink-soft);
+}
+
+.ba-mp-code-box strong {
+  font-size: 1.65rem;
+  letter-spacing: 0.16em;
+  color: var(--ba-cyan-deep);
+}
+
+.ba-mp-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid #bcdcf8;
+  background: #edf6ff;
+  color: var(--ba-cyan-deep);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ba-mp-copy-btn:hover {
+  background: var(--ba-cyan-soft);
+}
+
+.ba-mp-room-rule-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ba-ink);
+}
+
+.ba-mp-room-rule-summary small {
+  color: var(--ba-ink-soft);
+  font-weight: 500;
+}
+
+.ba-mp-seats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ba-mp-seat-card {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--ba-surface);
+  border: 1.5px solid var(--ba-line);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ba-mp-seat-card.is-me {
+  border-color: var(--ba-cyan);
+  background: #f5fbff;
+}
+
+.ba-mp-seat-card.is-ai-slot {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  border-style: dashed;
+  background: #f8fbfe;
+  gap: 4px;
+}
+
+.ba-mp-seat-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--ba-cyan-deep);
+}
+
+.ba-mp-seat-thumb {
+  width: 60px;
+  height: 72px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.ba-mp-seat-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ba-mp-seat-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ba-mp-host-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.ba-mp-seat-char {
+  font-size: 0.8rem;
+  color: var(--ba-ink-soft);
+  font-weight: 600;
+}
+
+.ba-mp-char-select {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--ba-line);
+  background: #ffffff;
+  color: var(--ba-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ba-mp-room-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ba-mp-wait-hint {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ba-cyan-deep);
 }
 
 /* 局内点击立绘弹出的角色技能与实时状态速查卡 */

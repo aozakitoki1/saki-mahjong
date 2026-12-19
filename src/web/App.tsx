@@ -1,19 +1,28 @@
-import { useState } from 'react';
-import { Play, SlidersHorizontal, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Play, SlidersHorizontal, Users, Wifi } from 'lucide-react';
 import {
   buildMatchSeats,
   CHARACTER_MAP,
   type AiOpponentSlot,
 } from '../engine/characters';
+import type { MatchState } from '../engine/gameLoop';
+import type {
+  AiPullingBroadcast,
+  ClientMessage,
+  GameActionPayload,
+  RoomSnapshot,
+  ServerMessage,
+} from '../engine/multiplayerTypes';
 import { DEFAULT_ROOM_RULES, MATCH_LENGTH_LABELS } from '../engine/rules';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../engine/types';
 import { CharacterPortrait } from './components/CharacterPortrait';
 import { CharacterSelectPanel } from './components/CharacterSelectPanel';
 import { MatchPreviewTable } from './components/MatchPreviewTable';
+import { MultiplayerLobbyPanel } from './components/MultiplayerLobbyPanel';
 import { RuleSettingsPanel } from './components/RuleSettingsPanel';
 import { playUiClick, unlockAudio } from './sound';
 
-type Screen = 'lobby' | 'rules' | 'characters' | 'table';
+type Screen = 'lobby' | 'rules' | 'characters' | 'table' | 'multiplayer' | 'online_table';
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('lobby');
@@ -31,6 +40,127 @@ export default function App() {
       ['random', 'random', 'random'],
     ),
   );
+
+  // === M5 多人联机客户端状态 ===
+  const wsRef = useRef<WebSocket | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [mpClientId, setMpClientId] = useState<string | null>(null);
+  const [mpRoom, setMpRoom] = useState<RoomSnapshot | null>(null);
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [mpNickname, setMpNickname] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('saki_mahjong_nickname') || '清澄雀士';
+    } catch {
+      return '清澄雀士';
+    }
+  });
+  const [onlineMatch, setOnlineMatch] = useState<{
+    match: MatchState;
+    viewerSeatIndex: number;
+    aiPulling: AiPullingBroadcast | null;
+  } | null>(null);
+
+  const sendWs = (msg: ClientMessage) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(msg));
+    }
+  };
+
+  // 进入联机大厅或联机牌桌时自动维护 WebSocket 连接
+  useEffect(() => {
+    const needWs = screen === 'multiplayer' || screen === 'online_table';
+    if (!needWs) {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setWsConnected(false);
+      setMpRoom(null);
+      setOnlineMatch(null);
+      return;
+    }
+
+    if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return;
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/ws`;
+    let cancelled = false;
+    let reconnectTimer: number | undefined;
+
+    const connect = () => {
+      if (cancelled) return;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (cancelled) return;
+        setWsConnected(true);
+        setMpError(null);
+      };
+
+      ws.onmessage = (ev) => {
+        if (cancelled) return;
+        try {
+          const msg = JSON.parse(String(ev.data)) as ServerMessage;
+          if (msg.type === 'welcome') {
+            setMpClientId(msg.clientId);
+          } else if (msg.type === 'room_state') {
+            setMpRoom(msg.room);
+            setMpError(null);
+            if (!msg.room) {
+              setOnlineMatch(null);
+            }
+          } else if (msg.type === 'match_state') {
+            setOnlineMatch({
+              match: msg.match,
+              viewerSeatIndex: msg.viewerSeatIndex,
+              aiPulling: msg.aiPulling,
+            });
+            setScreen('online_table');
+          } else if (msg.type === 'error') {
+            setMpError(msg.message);
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      ws.onclose = () => {
+        if (cancelled) return;
+        setWsConnected(false);
+        wsRef.current = null;
+        reconnectTimer = window.setTimeout(connect, 2200);
+      };
+    };
+
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [screen]);
+
+  const handleChangeNickname = (name: string) => {
+    setMpNickname(name);
+    try {
+      window.localStorage.setItem('saki_mahjong_nickname', name);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleExitOnlineToLobby = () => {
+    sendWs({ type: 'leave_room' });
+    setMpRoom(null);
+    setOnlineMatch(null);
+    setScreen('lobby');
+  };
 
   const activeChar = CHARACTER_MAP[selectedChar];
 
@@ -65,6 +195,28 @@ export default function App() {
     );
     setScreen('table');
   };
+
+  if (screen === 'online_table' && mpRoom && onlineMatch) {
+    return (
+      <MatchPreviewTable
+        rules={mpRoom.rules}
+        seats={seats}
+        customPortraits={customPortraits}
+        onlineSession={{
+          roomCode: mpRoom.roomCode,
+          viewerSeatIndex: onlineMatch.viewerSeatIndex,
+          isHost: mpClientId === mpRoom.hostClientId,
+          match: onlineMatch.match,
+          aiPulling: onlineMatch.aiPulling,
+          onAction: (action: GameActionPayload) => sendWs({ type: 'game_action', action }),
+        }}
+        onRerollAi={() => {}}
+        onChangeCharacter={() => {}}
+        onEditRules={() => {}}
+        onExitToLobby={handleExitOnlineToLobby}
+      />
+    );
+  }
 
   if (screen === 'table') {
     return (
@@ -122,7 +274,21 @@ export default function App() {
                 <Play size={26} />
               </button>
 
-              <div className="ba-menu-row">
+              <div className="ba-menu-row ba-menu-row-3">
+                <button
+                  type="button"
+                  className="ba-menu-tile"
+                  onClick={() => {
+                    unlockAudio();
+                    playUiClick();
+                    setScreen('multiplayer');
+                  }}
+                >
+                  <Wifi size={22} />
+                  <strong>好友联机</strong>
+                  <span>开房 / 房号同桌对战</span>
+                </button>
+
                 <button
                   type="button"
                   className="ba-menu-tile"
@@ -130,7 +296,7 @@ export default function App() {
                 >
                   <Users size={22} />
                   <strong>雀士档案</strong>
-                  <span>切换出战角色 / 导入立绘</span>
+                  <span>15 位角色 / 导入立绘</span>
                 </button>
 
                 <button
@@ -159,6 +325,54 @@ export default function App() {
           onChangeAiOpponents={setAiOpponents}
           onBack={() => setScreen('lobby')}
           onStartMatch={handleStartMatch}
+        />
+      )}
+
+      {screen === 'multiplayer' && (
+        <MultiplayerLobbyPanel
+          connected={wsConnected}
+          clientId={mpClientId}
+          room={mpRoom}
+          errorText={mpError}
+          nickname={mpNickname}
+          selectedChar={selectedChar}
+          rules={rules}
+          customPortraits={customPortraits}
+          onChangeNickname={handleChangeNickname}
+          onCreateRoom={() => {
+            unlockAudio();
+            playUiClick();
+            sendWs({
+              type: 'create_room',
+              nickname: mpNickname,
+              characterId: selectedChar,
+              rules,
+            });
+          }}
+          onJoinRoom={(code) => {
+            unlockAudio();
+            playUiClick();
+            sendWs({
+              type: 'join_room',
+              roomCode: code,
+              nickname: mpNickname,
+              characterId: selectedChar,
+            });
+          }}
+          onUpdateCharacter={(charId) => {
+            handleSelectChar(charId);
+            sendWs({ type: 'update_member', characterId: charId });
+          }}
+          onStartMatch={() => {
+            unlockAudio();
+            playUiClick();
+            sendWs({ type: 'start_match' });
+          }}
+          onLeaveRoom={() => {
+            sendWs({ type: 'leave_room' });
+            setMpRoom(null);
+          }}
+          onBack={() => setScreen('lobby')}
         />
       )}
 

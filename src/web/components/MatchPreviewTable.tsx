@@ -56,6 +56,10 @@ import {
 import { calculateShanten, getTenpaiWaits, type OpenMeld } from '../../engine/handEval';
 import { MATCH_LENGTH_LABELS } from '../../engine/rules';
 import { kindToLabel } from '../../engine/tiles';
+import type {
+  AiPullingBroadcast,
+  GameActionPayload,
+} from '../../engine/multiplayerTypes';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../../engine/types';
 import { CharacterPortrait } from './CharacterPortrait';
 import { MahjongTile } from './MahjongTile';
@@ -76,10 +80,20 @@ import {
   unlockAudio,
 } from '../sound';
 
+export interface OnlineSessionConfig {
+  roomCode: string;
+  viewerSeatIndex: number;
+  isHost: boolean;
+  match: MatchState;
+  aiPulling: AiPullingBroadcast | null;
+  onAction: (action: GameActionPayload) => void;
+}
+
 interface MatchPreviewTableProps {
   rules: RoomRules;
   seats: SeatedPlayer[];
   customPortraits: Partial<Record<CharacterId, string>>;
+  onlineSession?: OnlineSessionConfig;
   onRerollAi: () => void;
   onChangeCharacter: () => void;
   onEditRules: () => void;
@@ -163,15 +177,19 @@ export function MatchPreviewTable({
   rules,
   seats,
   customPortraits,
+  onlineSession,
   onRerollAi,
   onChangeCharacter,
   onEditRules,
   onExitToLobby,
 }: MatchPreviewTableProps) {
-  const [match, setMatch] = useState<MatchState>(() => createNewMatch(seats, rules));
+  const [localMatch, setLocalMatch] = useState<MatchState>(() => createNewMatch(seats, rules));
+  const match = onlineSession ? onlineSession.match : localMatch;
   const [menuOpen, setMenuOpen] = useState(false);
   const [riichiSelecting, setRiichiSelecting] = useState(false);
   const [chiPicking, setChiPicking] = useState(false);
+  /** 联机模式下记录本鸣牌窗口是否已提交响应，避免等待其他真人时重复点击 */
+  const [submittedCallKey, setSubmittedCallKey] = useState<string | null>(null);
   /** 鼠标悬停选牌时高亮全场同种牌（牌河 + 副露 + 表宝牌）并统计已见枚数 */
   const [hoveredKind, setHoveredKind] = useState<number | null>(null);
   /** 鼠标悬停自家手牌时用于预览「切出此张后听什么牌及未见剩余枚数」 */
@@ -198,11 +216,12 @@ export function MatchPreviewTable({
   const [bankSecLeft, setBankSecLeft] = useState<number>(bankLimitSec);
   const [timedOutToken, setTimedOutToken] = useState<number>(0);
 
-  const [aiPulling, setAiPulling] = useState<{
+  const [localAiPulling, setLocalAiPulling] = useState<{
     seatIndex: number;
     handIndex: number;
     tsumogiri: boolean;
   } | null>(null);
+  const aiPulling = onlineSession ? onlineSession.aiPulling : localAiPulling;
 
   /** 短暂显示在对应立绘上的吃/碰/杠/立直喊话 */
   const [activeBanner, setActiveBanner] = useState<{
@@ -283,11 +302,12 @@ export function MatchPreviewTable({
   };
 
   useEffect(() => {
-    setMatch(createNewMatch(seats, rules));
+    if (onlineSession) return;
+    setLocalMatch(createNewMatch(seats, rules));
     setRiichiSelecting(false);
     setChiPicking(false);
-    setAiPulling(null);
-  }, [seats, rules]);
+    setLocalAiPulling(null);
+  }, [seats, rules, onlineSession]);
 
   // 喊话角标持续 1.2 秒后自动消失，并触发吃/碰/杠对应音效
   useEffect(() => {
@@ -371,9 +391,83 @@ export function MatchPreviewTable({
   }, [match.phase, match.currentTurn]);
 
   const humanIndex = useMemo(
-    () => Math.max(0, match.players.findIndex((p) => p.isHuman)),
-    [match.players],
+    () =>
+      onlineSession
+        ? onlineSession.viewerSeatIndex
+        : Math.max(0, match.players.findIndex((p) => p.isHuman)),
+    [onlineSession, match.players],
   );
+
+  const currentCallOfferKey =
+    match.phase === 'awaiting_call' && match.pendingCallOffer
+      ? `${match.pendingCallOffer.fromSeatIndex}-${match.pendingCallOffer.tile.id}-${match.pendingCallOffer.isChankan}`
+      : null;
+
+  useEffect(() => {
+    if (!currentCallOfferKey) {
+      setSubmittedCallKey(null);
+    }
+  }, [currentCallOfferKey]);
+
+  const dispatchHumanAction = (action: GameActionPayload) => {
+    if (onlineSession) {
+      if (
+        action.kind === 'ron' ||
+        action.kind === 'pon' ||
+        action.kind === 'daiminkan' ||
+        action.kind === 'chi' ||
+        action.kind === 'skip_call'
+      ) {
+        setSubmittedCallKey(currentCallOfferKey);
+      }
+      onlineSession.onAction(action);
+      return;
+    }
+
+    switch (action.kind) {
+      case 'discard':
+        setLocalMatch((prev) =>
+          performDiscard(prev, humanIndex, action.tileId, {
+            declareRiichi: action.declareRiichi,
+            autoSort: action.autoSort ?? autoSort,
+          }),
+        );
+        break;
+      case 'tsumo':
+        setLocalMatch((prev) => declareTsumo(prev, humanIndex));
+        break;
+      case 'ron':
+        setLocalMatch((prev) => declareRon(prev, humanIndex));
+        break;
+      case 'chi':
+        setLocalMatch((prev) => executeChi(prev, humanIndex, action.chiOptionId));
+        break;
+      case 'pon':
+        setLocalMatch((prev) => executePon(prev, humanIndex));
+        break;
+      case 'daiminkan':
+        setLocalMatch((prev) => executeDaiminkan(prev, humanIndex));
+        break;
+      case 'self_kan':
+        setLocalMatch((prev) => executeSelfKan(prev, humanIndex, action.optionId));
+        break;
+      case 'kyuushu':
+        setLocalMatch((prev) => declareKyuushuKyuuhai(prev, humanIndex));
+        break;
+      case 'toki_rewrite':
+        setLocalMatch((prev) => activateTokiFutureRewrite(prev, humanIndex));
+        break;
+      case 'skip_call':
+        setLocalMatch((prev) => skipCallOffer(prev, humanIndex));
+        break;
+      case 'next_round':
+        setLocalMatch((prev) => advanceToNextRound(prev));
+        break;
+      case 'rematch':
+        setLocalMatch(createNewMatch(seats, rules));
+        break;
+    }
+  };
 
   const bottomPlayer = match.players[humanIndex];
   const rightPlayer = match.players[(humanIndex + 1) % 4];
@@ -416,6 +510,7 @@ export function MatchPreviewTable({
 
   const humanHasVisibleCall = useMemo(() => {
     if (!humanCallOption || aiHasHigherPriorityRon) return false;
+    if (onlineSession && submittedCallKey && submittedCallKey === currentCallOfferKey) return false;
     if (humanCallOption.canRon) return true;
     if (noCall) return false;
     return (
@@ -423,7 +518,14 @@ export function MatchPreviewTable({
       humanCallOption.canDaiminkan ||
       humanCallOption.chiOptions.length > 0
     );
-  }, [humanCallOption, aiHasHigherPriorityRon, noCall]);
+  }, [
+    humanCallOption,
+    aiHasHigherPriorityRon,
+    noCall,
+    onlineSession,
+    submittedCallKey,
+    currentCallOfferKey,
+  ]);
 
   // 玩家摸入新牌时的轻触音效（跳过起手配牌首帧，避免刚开局噪杂）
   useEffect(() => {
@@ -577,7 +679,7 @@ export function MatchPreviewTable({
     if (timedOutToken === 0 || !humanNeedsTimer) return;
     if (humanHasVisibleCall) {
       setChiPicking(false);
-      setMatch((prev) => skipCallOffer(prev, humanIndex));
+      dispatchHumanAction({ kind: 'skip_call' });
       return;
     }
     if (isHumanTurn) {
@@ -591,7 +693,7 @@ export function MatchPreviewTable({
             bottomPlayer.hand[bottomPlayer.hand.length - 1];
       if (fallback) {
         setRiichiSelecting(false);
-        setMatch((prev) => performDiscard(prev, humanIndex, fallback.id, { autoSort }));
+        dispatchHumanAction({ kind: 'discard', tileId: fallback.id, autoSort });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -765,17 +867,21 @@ export function MatchPreviewTable({
 
     // 1. 鸣牌 / 荣和询问阶段
     if (match.phase === 'awaiting_call') {
-      if (humanCallOption && !aiHasHigherPriorityRon) {
+      if (
+        humanCallOption &&
+        !aiHasHigherPriorityRon &&
+        !(onlineSession && submittedCallKey && submittedCallKey === currentCallOfferKey)
+      ) {
         if (humanCallOption.canRon && autoWin) {
           const t = window.setTimeout(() => {
-            setMatch((prev) => declareRon(prev, humanIndex));
+            dispatchHumanAction({ kind: 'ron' });
           }, 260);
           return () => window.clearTimeout(t);
         }
         // 若开启「鸣（不鸣牌）」且不能荣和，则自动跳过给 AI/下一巡
         if (!humanCallOption.canRon && noCall) {
           const t = window.setTimeout(() => {
-            setMatch((prev) => skipCallOffer(prev, humanIndex));
+            dispatchHumanAction({ kind: 'skip_call' });
           }, 120);
           return () => window.clearTimeout(t);
         }
@@ -783,9 +889,11 @@ export function MatchPreviewTable({
         return;
       }
 
-      // 无需等待玩家：直接让 AI 决策是否荣和/鸣牌
+      if (onlineSession) return;
+
+      // 单机模式无需等待玩家：直接让 AI 决策是否荣和/鸣牌
       const t = window.setTimeout(() => {
-        setMatch((prev) => resolveAiCallsOnOffer(prev));
+        setLocalMatch((prev) => resolveAiCallsOnOffer(prev));
       }, 460);
       return () => window.clearTimeout(t);
     }
@@ -794,7 +902,7 @@ export function MatchPreviewTable({
     if (match.phase === 'awaiting_discard' && match.currentTurn === humanIndex) {
       if (humanCanTsumo && autoWin) {
         const t = window.setTimeout(() => {
-          setMatch((prev) => declareTsumo(prev, humanIndex));
+          dispatchHumanAction({ kind: 'tsumo' });
         }, 280);
         return () => window.clearTimeout(t);
       }
@@ -806,38 +914,41 @@ export function MatchPreviewTable({
       ) {
         const drawnId = bottomPlayer.drawnTile.id;
         const t = window.setTimeout(() => {
-          setMatch((prev) => performDiscard(prev, humanIndex, drawnId, { autoSort }));
+          dispatchHumanAction({ kind: 'discard', tileId: drawnId, autoSort });
         }, 420);
         return () => window.clearTimeout(t);
       }
       return;
     }
 
-    // 3. AI 回合两段式出牌：思考 750ms -> 明显抽出要切的那张牌持续 520ms -> 落入牌河
+    // 联机模式下由服务端驱动他家与 AI 回合
+    if (onlineSession) return;
+
+    // 3. 单机 AI 回合两段式出牌：思考 750ms -> 明显抽出要切的那张牌持续 520ms -> 落入牌河
     let commitTimer: number | undefined;
     const thinkTimer = window.setTimeout(() => {
       const decision = decideAiAction(match);
       if (decision.type === 'tsumo') {
-        setMatch((prev) => declareTsumo(prev, decision.seatIndex));
+        setLocalMatch((prev) => declareTsumo(prev, decision.seatIndex));
         return;
       }
       if (decision.type === 'self_kan') {
-        setMatch((prev) => executeSelfKan(prev, decision.seatIndex, decision.optionId));
+        setLocalMatch((prev) => executeSelfKan(prev, decision.seatIndex, decision.optionId));
         return;
       }
       if (decision.type === 'toki_rewrite') {
-        setMatch((prev) => activateTokiFutureRewrite(prev, decision.seatIndex));
+        setLocalMatch((prev) => activateTokiFutureRewrite(prev, decision.seatIndex));
         return;
       }
       if (decision.type === 'discard') {
-        setAiPulling({
+        setLocalAiPulling({
           seatIndex: decision.seatIndex,
           handIndex: decision.handIndex,
           tsumogiri: decision.tsumogiri,
         });
         commitTimer = window.setTimeout(() => {
-          setAiPulling(null);
-          setMatch((prev) =>
+          setLocalAiPulling(null);
+          setLocalMatch((prev) =>
             performDiscard(prev, decision.seatIndex, decision.tileId, {
               declareRiichi: decision.declareRiichi,
             }),
@@ -849,7 +960,7 @@ export function MatchPreviewTable({
     return () => {
       window.clearTimeout(thinkTimer);
       if (commitTimer !== undefined) window.clearTimeout(commitTimer);
-      setAiPulling(null);
+      setLocalAiPulling(null);
     };
   }, [
     match,
@@ -877,12 +988,12 @@ export function MatchPreviewTable({
       }
       setArmedTileId(null);
       setRiichiSelecting(false);
-      setMatch((prev) =>
-        performDiscard(prev, humanIndex, tileId, {
-          declareRiichi: true,
-          autoSort,
-        }),
-      );
+      dispatchHumanAction({
+        kind: 'discard',
+        tileId,
+        declareRiichi: true,
+        autoSort,
+      });
       return;
     }
 
@@ -901,14 +1012,14 @@ export function MatchPreviewTable({
     }
 
     setArmedTileId(null);
-    setMatch((prev) => performDiscard(prev, humanIndex, tileId, { autoSort }));
+    dispatchHumanAction({ kind: 'discard', tileId, autoSort });
   };
 
   const handleRestartMatch = () => {
     setRiichiSelecting(false);
     setChiPicking(false);
-    setAiPulling(null);
-    setMatch(createNewMatch(seats, rules));
+    setLocalAiPulling(null);
+    dispatchHumanAction({ kind: 'rematch' });
   };
 
   const activeDoras = getActiveDoraIndicators(match);
@@ -968,10 +1079,11 @@ export function MatchPreviewTable({
       activeBanner && activeBanner.seatIndex === player.seatIndex ? activeBanner.text : null;
 
     // 天江衣（含真帆临摹）【手牌感应】：玩家选择天江衣或临摹到天江衣时，可感知其他三家手牌气场
+    const isSelfSeat = player.seatIndex === humanIndex;
     const aura =
       rules.enableSuperpowers &&
       bottomEffCharId === 'koromo' &&
-      !player.isHuman
+      !isSelfSeat
         ? evaluateHandAura({
             hand: player.hand,
             melds: player.melds,
@@ -985,7 +1097,7 @@ export function MatchPreviewTable({
         role="button"
         tabIndex={0}
         title="点击查看该角色详细技能与本局实时状态"
-        className={`ba-table-portrait-slot is-clickable ${player.isHuman ? 'is-self' : ''} ${
+        className={`ba-table-portrait-slot is-clickable ${isSelfSeat ? 'is-self' : ''} ${
           isTurn ? 'is-active-seat' : ''
         } ${aura && aura.level !== 'none' ? `aura-${aura.level}` : ''}`}
         onClick={() => {
@@ -1022,8 +1134,13 @@ export function MatchPreviewTable({
         {shout && <div className="ba-call-shout-pill">{shout}</div>}
         <div className="ba-slot-nameplate">
           <div className="ba-slot-name-row">
-            <strong>{player.character.name}</strong>
-            <span className="ba-slot-role">{player.isHuman ? '玩家' : 'AI'}</span>
+            <strong>
+              {player.character.name}
+              {onlineSession && player.isHuman && !isSelfSeat ? ` · ${player.displayName}` : ''}
+            </strong>
+            <span className="ba-slot-role">
+              {isSelfSeat ? '玩家' : player.isHuman ? '真人' : 'AI'}
+            </span>
           </div>
           <div className="ba-slot-skill-line">
             {player.character.abilities.map((ab) => ab.name).join(' · ')}
@@ -1185,7 +1302,13 @@ export function MatchPreviewTable({
             {menuOpen && (
               <div className="ba-floating-menu" role="menu">
                 <div className="ba-floating-menu-head">
-                  <span>{rules.enableSuperpowers ? '超能力对战' : '纯日麻模式'}</span>
+                  <span>
+                    {onlineSession
+                      ? `联机房 ${onlineSession.roomCode}`
+                      : rules.enableSuperpowers
+                        ? '超能力对战'
+                        : '纯日麻模式'}
+                  </span>
                   <small>起点 {rules.startingPoints}</small>
                 </div>
                 <div className="ba-menu-sound-box">
@@ -1221,46 +1344,52 @@ export function MatchPreviewTable({
                   <MousePointerClick size={15} />
                   {doubleClickDiscard ? '出牌：双击防误触' : '出牌：单击直接切'}
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    handleRestartMatch();
-                    setMenuOpen(false);
-                  }}
-                >
-                  <RefreshCw size={15} /> 重新发牌开局
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onRerollAi();
-                    setMenuOpen(false);
-                  }}
-                >
-                  <RefreshCw size={15} /> 重抽对手与风位
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onChangeCharacter();
-                  }}
-                >
-                  <Users size={15} /> 更换出战角色
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onEditRules();
-                  }}
-                >
-                  <SlidersHorizontal size={15} /> 修改友人场规则
-                </button>
+                {(!onlineSession || onlineSession.isHost) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleRestartMatch();
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <RefreshCw size={15} /> 重新发牌开局
+                  </button>
+                )}
+                {!onlineSession && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onRerollAi();
+                        setMenuOpen(false);
+                      }}
+                    >
+                      <RefreshCw size={15} /> 重抽对手与风位
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onChangeCharacter();
+                      }}
+                    >
+                      <Users size={15} /> 更换出战角色
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onEditRules();
+                      }}
+                    >
+                      <SlidersHorizontal size={15} /> 修改友人场规则
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -1486,7 +1615,7 @@ export function MatchPreviewTable({
                     className="th-chi-combo-btn"
                     onClick={() => {
                       setChiPicking(false);
-                      setMatch((prev) => executeChi(prev, humanIndex, opt.id));
+                      dispatchHumanAction({ kind: 'chi', chiOptionId: opt.id });
                     }}
                   >
                     <MahjongTile code={opt.consumeTiles[0].code} size="xs" pose="flat" />
@@ -1727,7 +1856,9 @@ export function MatchPreviewTable({
                       key={kanOpt.id}
                       type="button"
                       className="th-call-btn is-kan"
-                      onClick={() => setMatch((prev) => executeSelfKan(prev, humanIndex, kanOpt.id))}
+                      onClick={() =>
+                        dispatchHumanAction({ kind: 'self_kan', optionId: kanOpt.id })
+                      }
                     >
                       {kanOpt.label}
                     </button>
@@ -1743,9 +1874,7 @@ export function MatchPreviewTable({
                       type="button"
                       className="th-call-btn is-skill"
                       title="每小局限 1 次：透视未来二巡，并从前方 6 枚牌中锁定最优牌至下次摸牌"
-                      onClick={() =>
-                        setMatch((prev) => activateTokiFutureRewrite(prev, humanIndex))
-                      }
+                      onClick={() => dispatchHumanAction({ kind: 'toki_rewrite' })}
                     >
                       二巡先
                     </button>
@@ -1755,7 +1884,7 @@ export function MatchPreviewTable({
                     type="button"
                     className="th-call-btn is-skip"
                     title="第一巡无鸣牌且手牌含 9 种以上幺九字牌，可宣告途中流局"
-                    onClick={() => setMatch((prev) => declareKyuushuKyuuhai(prev, humanIndex))}
+                    onClick={() => dispatchHumanAction({ kind: 'kyuushu' })}
                   >
                     九种九牌
                   </button>
@@ -1782,7 +1911,7 @@ export function MatchPreviewTable({
                   <button
                     type="button"
                     className="th-call-btn is-win"
-                    onClick={() => setMatch((prev) => declareTsumo(prev, humanIndex))}
+                    onClick={() => dispatchHumanAction({ kind: 'tsumo' })}
                   >
                     自摸
                   </button>
@@ -1797,9 +1926,10 @@ export function MatchPreviewTable({
                         className="th-call-btn is-chi"
                         onClick={() => {
                           if (humanCallOption.chiOptions.length === 1) {
-                            setMatch((prev) =>
-                              executeChi(prev, humanIndex, humanCallOption.chiOptions[0].id),
-                            );
+                            dispatchHumanAction({
+                              kind: 'chi',
+                              chiOptionId: humanCallOption.chiOptions[0].id,
+                            });
                           } else {
                             setChiPicking((v) => !v);
                           }
@@ -1812,7 +1942,7 @@ export function MatchPreviewTable({
                       <button
                         type="button"
                         className="th-call-btn is-pon"
-                        onClick={() => setMatch((prev) => executePon(prev, humanIndex))}
+                        onClick={() => dispatchHumanAction({ kind: 'pon' })}
                       >
                         碰
                       </button>
@@ -1821,7 +1951,7 @@ export function MatchPreviewTable({
                       <button
                         type="button"
                         className="th-call-btn is-kan"
-                        onClick={() => setMatch((prev) => executeDaiminkan(prev, humanIndex))}
+                        onClick={() => dispatchHumanAction({ kind: 'daiminkan' })}
                       >
                         杠
                       </button>
@@ -1830,7 +1960,7 @@ export function MatchPreviewTable({
                       <button
                         type="button"
                         className="th-call-btn is-win"
-                        onClick={() => setMatch((prev) => declareRon(prev, humanIndex))}
+                        onClick={() => dispatchHumanAction({ kind: 'ron' })}
                       >
                         {match.pendingCallOffer?.isChankan ? '抢杠荣和' : '荣和'}
                       </button>
@@ -1840,7 +1970,7 @@ export function MatchPreviewTable({
                       className="th-call-btn is-skip"
                       onClick={() => {
                         setChiPicking(false);
-                        setMatch((prev) => skipCallOffer(prev, humanIndex));
+                        dispatchHumanAction({ kind: 'skip_call' });
                       }}
                     >
                       跳过
@@ -2261,7 +2391,7 @@ export function MatchPreviewTable({
                   <button
                     type="button"
                     className="ba-primary-skew-btn"
-                    onClick={() => setMatch((prev) => advanceToNextRound(prev))}
+                    onClick={() => dispatchHumanAction({ kind: 'next_round' })}
                   >
                     下一局
                   </button>
@@ -2468,11 +2598,16 @@ export function MatchPreviewTable({
                   {finalStandings.map(({ player: p, rank, finalScore }) => (
                     <div
                       key={p.seatIndex}
-                      className={`th-rank-row ${p.isHuman ? 'is-self' : ''}`}
+                      className={`th-rank-row ${p.seatIndex === humanIndex ? 'is-self' : ''}`}
                     >
                       <span className="th-rank-num">第 {rank} 位</span>
                       <strong>
-                        {p.character.name} {p.isHuman ? '（你）' : ''}
+                        {p.character.name}{' '}
+                        {p.seatIndex === humanIndex
+                          ? '（你）'
+                          : onlineSession && p.isHuman
+                            ? `（${p.displayName}）`
+                            : ''}
                       </strong>
                       <div className="th-rank-right">
                         <span className="th-rank-pts">{p.points.toLocaleString()} 点</span>
@@ -2488,13 +2623,15 @@ export function MatchPreviewTable({
                   <button type="button" className="ba-back-btn" onClick={onExitToLobby}>
                     返回大厅
                   </button>
-                  <button
-                    type="button"
-                    className="ba-primary-skew-btn"
-                    onClick={handleRestartMatch}
-                  >
-                    再来一局
-                  </button>
+                  {(!onlineSession || onlineSession.isHost) && (
+                    <button
+                      type="button"
+                      className="ba-primary-skew-btn"
+                      onClick={handleRestartMatch}
+                    >
+                      再来一局
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
