@@ -47,6 +47,24 @@ const PORTRAIT_THEMES: Record<
     kanji: '透',
     sub: 'RYUUMONBUCHI · 06',
   },
+  momoko: {
+    bg: 'linear-gradient(160deg, #f1f5f9 0%, #e2e8f0 52%, #ede9fe 100%)',
+    ribbon: '#64748b',
+    kanji: '桃',
+    sub: 'TSURUGA · 07',
+  },
+  mihoko: {
+    bg: 'linear-gradient(160deg, #dbeafe 0%, #bfdbfe 52%, #fef9c3 100%)',
+    ribbon: '#2563eb',
+    kanji: '美',
+    sub: 'KAZEKOSHI · 08',
+  },
+  kuro: {
+    bg: 'linear-gradient(160deg, #fef3c7 0%, #fde68a 52%, #ffedd5 100%)',
+    ribbon: '#d97706',
+    kanji: '玄',
+    sub: 'ACHIGA · 09',
+  },
 };
 
 const EXTENSIONS = ['png', 'webp', 'jpg'] as const;

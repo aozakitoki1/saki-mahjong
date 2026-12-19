@@ -3,17 +3,23 @@ import {
   applySakiRinshanHook,
   buildGoodShapeIishantenFromPool,
   buildGoodShapeRyanshantenFromPool,
+  buildKuroDoraHandFromPool,
   buildSakiTwoPairsHandFromPool,
   buildTenhouHandFromPool,
+  canSeeThroughMomokoStealth,
   checkHisaBadWait,
   enforceHellIishantenDraw,
   enforceHellIishantenRinshan,
+  getOpponentDangerKinds,
   isImmuneToOpponentAbilities,
+  isTileDoraOrRed,
   isToukaWelcomeEligible,
   shouldActivateStillWater,
   suppressOpponentDraw,
   swapEffectiveTileToFront,
+  swapSafeTileToFront,
   swapWinningTileToFront,
+  tryKuroDoraDrawSwap,
   trySakiKakanTileSwap,
   trySakiPairToTripletSwap,
   type SuperpowerCutIn,
@@ -73,6 +79,12 @@ export interface PlayerRoundState {
   hisaAdversityCharge: number;
   /** 龙门渕透华【欢迎光临】确定 4 番以上立直已激活 */
   toukaWelcomeActive: boolean;
+  /** 东横桃子【隐身立直】剩余诱导巡数（立直后持续 3 巡） */
+  momokoStealthTurns: number;
+  /** 福路美穗子【右眼睁开】本局是否已睁眼（对手听牌/立直或中盘余牌<=44自动睁开） */
+  mihokoRightEyeOpen: boolean;
+  /** 松实玄【破碎的祝福】本局是否处于封印状态（切出表宝牌或赤宝牌后封印本局+接下来2小局） */
+  kuroSealedThisRound: boolean;
 }
 
 export interface ChiOption {
@@ -170,6 +182,8 @@ export interface MatchState {
   stillWaterRemainingRounds: number;
   /** 本场对局是否已触发过【治水透华】，防止 3 局结束后立刻无限重触发 */
   stillWaterTriggered: boolean;
+  /** 松实玄切出宝牌后【破碎的祝福】跨局剩余封印小局数（触发时设为 2，每新小局/连庄递减） */
+  kuroSealNextRounds: number;
   /** 庄家起手第 1 巡是否处于天和窗口 */
   isFirstDealerDraw: boolean;
   /** 第一巡尚未发生任何吃/碰/杠（用于判定两立直、地和与九种九牌） */
@@ -217,6 +231,29 @@ export function getSeatWindFor(seatIndex: number, dealerIndex: number): SeatWind
 
 export function isPlayerMenzen(player: PlayerRoundState): boolean {
   return player.melds.every((m) => !m.isOpen);
+}
+
+function shouldMihokoOpenRightEye(
+  players: readonly PlayerRoundState[],
+  liveWallLength: number,
+  seatIndex: number,
+  rules: RoomRules,
+): boolean {
+  if (!rules.enableSuperpowers) return false;
+  if (players[seatIndex]?.character.id !== 'mihoko') return false;
+  if (liveWallLength <= 44) return true;
+  for (let i = 0; i < 4; i++) {
+    if (i === seatIndex) continue;
+    const opp = players[i];
+    if (opp.isRiichi) return true;
+    if (
+      opp.hand.length === 13 - opp.melds.length * 3 &&
+      getTenpaiWaits(opp.hand, opp.melds).length > 0
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function getActiveDoraIndicators(state: MatchState): TileInstance[] {
@@ -512,6 +549,9 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     nodokaOptimalBonus: false,
     hisaAdversityCharge: 0,
     toukaWelcomeActive: false,
+    momokoStealthTurns: 0,
+    mihokoRightEyeOpen: false,
+    kuroSealedThisRound: false,
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
   return dealRound({
@@ -530,6 +570,7 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     stillWaterOwner: null,
     stillWaterRemainingRounds: 0,
     stillWaterTriggered: false,
+    kuroSealNextRounds: 0,
     isFirstDealerDraw: true,
     uninterruptedFirstTurn: true,
     players: initialPlayers,
@@ -582,6 +623,11 @@ export function dealRound(base: MatchState): MatchState {
       ? base.players.findIndex((p) => p.character.id === 'koromo')
       : -1;
   const haiteiDomainOwner = koromoIdx !== -1 ? koromoIdx : null;
+
+  // 松实玄【破碎的祝福】跨小局封印计数（切出宝牌后封印接下来 2 小局，含连庄）
+  const kuroSealedThisRound = base.kuroSealNextRounds > 0;
+  const nextKuroSealNextRounds = Math.max(0, base.kuroSealNextRounds - 1);
+  const openingDoraKinds = deadWall[4] ? [doraKindFromIndicator(deadWall[4].kind)] : [];
 
   let openingCutIn: SuperpowerCutIn | null = null;
   let preDrawnForDealer: TileInstance | null = null;
@@ -649,6 +695,22 @@ export function dealRound(base: MatchState): MatchState {
           continue;
         }
       }
+
+      // 松实玄【龙王之爱】：未处于封印状态时，起手从牌山优先吸取 2~3 张表宝牌 / 赤宝牌
+      if (p.character.id === 'kuro' && !kuroSealedThisRound) {
+        const kuroHand = buildKuroDoraHandFromPool(pool, openingDoraKinds);
+        if (kuroHand) {
+          dealtHands[seatIdx] = kuroHand;
+          if (!openingCutIn) {
+            openingCutIn = makeCutIn(
+              p,
+              '龙王之爱',
+              '「宝牌们都聚到我手里来啦……绝对不能切掉它们！」',
+            );
+          }
+          continue;
+        }
+      }
     }
 
     dealtHands[seatIdx] = pool.splice(0, 13);
@@ -698,6 +760,9 @@ export function dealRound(base: MatchState): MatchState {
     nodokaOptimalBonus: false,
     hisaAdversityCharge: 0,
     toukaWelcomeActive: false,
+    momokoStealthTurns: 0,
+    mihokoRightEyeOpen: false,
+    kuroSealedThisRound: p.character.id === 'kuro' ? kuroSealedThisRound : false,
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
   // 庄家若受【地狱一向听】压制，起手第 14 张摸牌同样不可门清直接听牌/和牌
@@ -727,6 +792,7 @@ export function dealRound(base: MatchState): MatchState {
     stillWaterOwner,
     stillWaterRemainingRounds,
     stillWaterTriggered,
+    kuroSealNextRounds: nextKuroSealNextRounds,
     isFirstDealerDraw: true,
     uninterruptedFirstTurn: true,
     players,
@@ -923,7 +989,26 @@ export function performDiscard(
   let nextIsDoubleRiichi = p.isDoubleRiichi;
   let nextIppatsu = false;
   let nextToukaWelcome = p.toukaWelcomeActive;
+  let nextMomokoStealthTurns = p.momokoStealthTurns;
+  let nextKuroSealedThisRound = p.kuroSealedThisRound;
+  let nextKuroSealNextRounds = state.kuroSealNextRounds;
   let nextCutIn = state.lastCutIn;
+
+  // 松实玄【破碎的祝福】：一旦切出当前表宝牌或赤宝牌，立刻封印【龙王之爱】持续本局 + 接下来 2 小局
+  if (
+    state.rules.enableSuperpowers &&
+    p.character.id === 'kuro' &&
+    !p.kuroSealedThisRound &&
+    isTileDoraOrRed(discardedTile, getActiveDoraKinds(state, false))
+  ) {
+    nextKuroSealedThisRound = true;
+    nextKuroSealNextRounds = 2;
+    nextCutIn = makeCutIn(
+      p,
+      '破碎的祝福',
+      '「对不起……宝牌离开了我……（龙王之爱封印 2 小局）」',
+    );
+  }
 
   if (declareRiichi && p.points >= 1000) {
     nextPoints -= 1000;
@@ -931,6 +1016,12 @@ export function performDiscard(
     nextIsRiichi = true;
     nextIsDoubleRiichi = state.uninterruptedFirstTurn && p.discards.length === 0;
     nextIppatsu = true;
+
+    // 东横桃子【隐身立直】：立直后 3 巡静默诱导对手摸入桃子的和牌张
+    if (state.rules.enableSuperpowers && p.character.id === 'momoko') {
+      nextMomokoStealthTurns = 3;
+      nextCutIn = makeCutIn(p, '隐身立直', '「……那个，其实桃子立直了的说。」');
+    }
 
     // 龙门渕透华【欢迎光临】：确定 4 番以上立直 -> 一发自摸概率大幅提升
     if (state.rules.enableSuperpowers && p.character.id === 'touka') {
@@ -975,37 +1066,84 @@ export function performDiscard(
     nodokaOptimalBonus: nodokaGotOptimal,
     hisaAdversityCharge: nextHisaCharge,
     toukaWelcomeActive: nextToukaWelcome,
+    momokoStealthTurns: nextMomokoStealthTurns,
+    kuroSealedThisRound: nextKuroSealedThisRound,
   };
+
+  // 福路美穗子【右眼睁开】即时触发检测（对手刚立直或进入听牌时立刻睁眼，可及时看破桃子隐身！）
+  for (let i = 0; i < 4; i++) {
+    if (
+      !nextPlayers[i].mihokoRightEyeOpen &&
+      shouldMihokoOpenRightEye(nextPlayers, state.liveWall.length, i, state.rules)
+    ) {
+      nextPlayers[i] = { ...nextPlayers[i], mihokoRightEyeOpen: true };
+      nextCutIn = makeCutIn(
+        nextPlayers[i],
+        '右眼睁开',
+        '「睁开右眼……牌桌上的风向，我已经看清了。」',
+      );
+    }
+  }
+
+  const isMomokoDiscard =
+    state.rules.enableSuperpowers && nextPlayers[seatIndex].character.id === 'momoko';
 
   const afterDiscard: MatchState = {
     ...state,
     players: nextPlayers,
     riichiSticks: nextRiichiSticks,
+    kuroSealNextRounds: nextKuroSealNextRounds,
     lastDrawWasRinshan: false,
     isFirstDealerDraw: false,
     lastDiscard: { seatIndex, tile: discardedTile },
     lastAnnouncement: declareRiichi
-      ? makeAnnouncement(seatIndex, nextIsDoubleRiichi ? '双立直！' : '立直！')
+      ? makeAnnouncement(
+          seatIndex,
+          isMomokoDiscard ? '……立直' : nextIsDoubleRiichi ? '双立直！' : '立直！',
+        )
       : state.lastAnnouncement,
     lastCutIn: nextCutIn,
   };
 
   const callOptions: SeatCallOption[] = [];
   const canCallFromWall = afterDiscard.liveWall.length > 0;
+  let stealthFuritenTriggered = false;
+  const playersAfterStealthCheck = [...afterDiscard.players] as [
+    PlayerRoundState,
+    PlayerRoundState,
+    PlayerRoundState,
+    PlayerRoundState,
+  ];
 
   for (let offset = 1; offset <= 3; offset++) {
     const otherIdx = (seatIndex + offset) % 4;
     const other = afterDiscard.players[otherIdx];
 
-    const canRon = Boolean(evaluateRonFor(afterDiscard, otherIdx, discardedTile, false));
+    const canSeeMomoko =
+      !isMomokoDiscard ||
+      canSeeThroughMomokoStealth(other.character.id, other.mihokoRightEyeOpen, afterDiscard.rules);
+
+    let canRon = Boolean(evaluateRonFor(afterDiscard, otherIdx, discardedTile, false));
+    // 东横桃子【稀薄存在】：立直后对手（原村和与睁眼美穗子除外）无法荣和桃子的牌，且立直振听依然生效！
+    if (!canSeeMomoko && other.isRiichi && canRon) {
+      canRon = false;
+      stealthFuritenTriggered = true;
+      playersAfterStealthCheck[otherIdx] = {
+        ...playersAfterStealthCheck[otherIdx],
+        tempFuriten: true,
+        riichiFuriten: true,
+      };
+    }
+
     let canPon = false;
     let canDaiminkan = false;
     let chiOptions: ChiOption[] = [];
 
-    // 龙门渕透华【治水透华】：禁止吃、碰、明杠（原村和免疫）
+    // 龙门渕透华【治水透华】禁鸣（原村和免疫） & 东横桃子【稀薄存在】禁鸣（原村和与睁眼美穗子免疫）
     const openCallsBlocked =
-      afterDiscard.stillWaterOwner !== null &&
-      !isImmuneToOpponentAbilities(other.character.id, afterDiscard.rules);
+      (afterDiscard.stillWaterOwner !== null &&
+        !isImmuneToOpponentAbilities(other.character.id, afterDiscard.rules)) ||
+      !canSeeMomoko;
 
     if (canCallFromWall && !other.isRiichi && !openCallsBlocked) {
       const sameCount = other.hand.filter((t) => t.kind === discardedTile.kind).length;
@@ -1031,9 +1169,13 @@ export function performDiscard(
     }
   }
 
+  const finalAfterDiscard: MatchState = stealthFuritenTriggered
+    ? { ...afterDiscard, players: playersAfterStealthCheck }
+    : afterDiscard;
+
   if (callOptions.length > 0) {
     return {
-      ...afterDiscard,
+      ...finalAfterDiscard,
       phase: 'awaiting_call',
       pendingCallOffer: {
         fromSeatIndex: seatIndex,
@@ -1045,7 +1187,7 @@ export function performDiscard(
     };
   }
 
-  return drawForNextSeat(afterDiscard, (seatIndex + 1) % 4);
+  return drawForNextSeat(finalAfterDiscard, (seatIndex + 1) % 4);
 }
 
 /** 岭上补牌（接入宫永咲【岭上开花】：未听牌补有效张，听牌必岭上开花） */
@@ -1154,6 +1296,20 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
 
   let p = { ...nextPlayers[nextSeatIndex] };
   let nextCutIn = state.lastCutIn;
+
+  // 东横桃子【隐身立直】每次轮到自己摸牌递减 1 巡
+  if (p.momokoStealthTurns > 0) {
+    p.momokoStealthTurns -= 1;
+  }
+
+  // 福路美穗子【右眼睁开】进入中盘（余牌 <= 44）或对手听牌时自动睁眼
+  if (
+    !p.mihokoRightEyeOpen &&
+    shouldMihokoOpenRightEye(nextPlayers, nextWall.length, nextSeatIndex, state.rules)
+  ) {
+    p.mihokoRightEyeOpen = true;
+    nextCutIn = makeCutIn(p, '右眼睁开', '「睁开右眼……牌桌上的风向，我已经看清了。」');
+  }
 
   if (state.rules.enableSuperpowers) {
     const waits = getTenpaiWaits(p.hand, p.melds);
@@ -1275,6 +1431,56 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
     ) {
       if (Math.random() < 0.62) {
         swapEffectiveTileToFront(p.hand, p.melds, nextWall, false);
+      }
+    }
+
+    // Priority 3G：福路美穗子【右眼睁开】摸牌避铳 + 稳健有效进张
+    if (!priorityHandled && p.character.id === 'mihoko' && p.mihokoRightEyeOpen) {
+      const dangerKinds = getOpponentDangerKinds(nextPlayers, nextSeatIndex);
+      const dodged = swapSafeTileToFront(
+        p.hand,
+        p.melds,
+        nextWall,
+        dangerKinds,
+        reserveBottom,
+      );
+      if (dodged) {
+        priorityHandled = true;
+      } else if (waits.length === 0 && Math.random() < 0.35) {
+        if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+          priorityHandled = true;
+        }
+      }
+    }
+
+    // Priority 3H：松实玄【龙王之爱】未封印时持续高概率吸取牌山剩余表宝牌/赤宝牌（65%）
+    if (
+      !priorityHandled &&
+      p.character.id === 'kuro' &&
+      !p.kuroSealedThisRound &&
+      Math.random() < 0.65
+    ) {
+      if (tryKuroDoraDrawSwap(nextWall, getActiveDoraKinds(state, false), reserveBottom)) {
+        priorityHandled = true;
+      }
+    }
+
+    // Priority 3I：东横桃子【隐身立直】3 巡内诱导未看破隐身的对手摸入桃子和牌张（原村和与睁眼美穗子免疫）
+    if (
+      !priorityHandled &&
+      !canSeeThroughMomokoStealth(p.character.id, p.mihokoRightEyeOpen, state.rules)
+    ) {
+      const stealthMomoko = nextPlayers.find(
+        (other) =>
+          other.seatIndex !== nextSeatIndex &&
+          other.character.id === 'momoko' &&
+          other.momokoStealthTurns > 0,
+      );
+      if (stealthMomoko && Math.random() < 0.45) {
+        const momokoWaits = getTenpaiWaits(stealthMomoko.hand, stealthMomoko.melds);
+        if (momokoWaits.length > 0 && swapWinningTileToFront(momokoWaits, nextWall, reserveBottom)) {
+          priorityHandled = true;
+        }
       }
     }
 
@@ -1912,6 +2118,20 @@ export function decideAiAction(state: MatchState): AiDecision {
         return checkHisaBadWait({ hand: rem, melds: p.melds, visibleCounts: visible }).isBadWait;
       });
       if (badWaitChoice) chosenId = badWaitChoice;
+    } else if (
+      state.rules.enableSuperpowers &&
+      p.character.id === 'kuro' &&
+      !p.kuroSealedThisRound &&
+      riichiIds.length > 1
+    ) {
+      // 松实玄 AI 立直时优先切非宝牌，保住【龙王之爱】
+      const all = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
+      const doraKinds = getActiveDoraKinds(state, false);
+      const nonDoraRiichi = riichiIds.find((cid) => {
+        const t = all.find((x) => x.id === cid);
+        return t && !isTileDoraOrRed(t, doraKinds);
+      });
+      if (nonDoraRiichi) chosenId = nonDoraRiichi;
     }
 
     const isTsumogiri = p.drawnTile?.id === chosenId;
@@ -1925,7 +2145,31 @@ export function decideAiAction(state: MatchState): AiDecision {
     };
   }
 
-  // 6. 按牌效选择切牌
+  // 6. 按牌效选择切牌（结合松实玄护宝牌、福路美穗子右眼避铳）
+  let aiForbidden = [...p.forbiddenDiscardKinds];
+  if (state.rules.enableSuperpowers) {
+    const allTiles = p.drawnTile ? [...p.hand, p.drawnTile] : [...p.hand];
+    if (p.character.id === 'kuro' && !p.kuroSealedThisRound) {
+      const doraKinds = getActiveDoraKinds(state, false);
+      const hasNonDora = allTiles.some(
+        (t) => !aiForbidden.includes(t.kind) && !isTileDoraOrRed(t, doraKinds),
+      );
+      if (hasNonDora) {
+        for (const t of allTiles) {
+          if (isTileDoraOrRed(t, doraKinds)) aiForbidden.push(t.kind);
+        }
+      }
+    } else if (p.character.id === 'mihoko' && p.mihokoRightEyeOpen) {
+      const danger = getOpponentDangerKinds(state.players, seatIndex);
+      const hasSafe = allTiles.some(
+        (t) => !aiForbidden.includes(t.kind) && !danger.has(t.kind),
+      );
+      if (hasSafe) {
+        aiForbidden = [...aiForbidden, ...danger];
+      }
+    }
+  }
+
   const chosen = chooseAiDiscard(
     p.hand,
     p.drawnTile,
@@ -1933,7 +2177,7 @@ export function decideAiAction(state: MatchState): AiDecision {
     p.seatWind,
     state.roundWind,
     state.rules.aiDifficulty,
-    p.forbiddenDiscardKinds,
+    aiForbidden,
   );
   const isTsumogiri = p.drawnTile?.id === chosen.id;
   return {

@@ -10,7 +10,10 @@ export type CharacterId =
   | 'nodoka'
   | 'koromo'
   | 'hisa'
-  | 'touka';
+  | 'touka'
+  | 'momoko'
+  | 'mihoko'
+  | 'kuro';
 
 export type AbilityTriggerType = 'passive' | 'active' | 'conditional_form';
 

@@ -40,6 +40,22 @@ export function isImmuneToOpponentAbilities(characterId: CharacterId, rules: Roo
   return rules.enableSuperpowers && characterId === 'nodoka';
 }
 
+/** 判定某位角色是否能看破/免疫东横桃子【稀薄存在 & 隐身立直】（原村和 + 睁眼福路美穗子） */
+export function canSeeThroughMomokoStealth(
+  characterId: CharacterId,
+  mihokoRightEyeOpen: boolean,
+  rules: RoomRules,
+): boolean {
+  if (!rules.enableSuperpowers) return true;
+  if (isImmuneToOpponentAbilities(characterId, rules)) return true;
+  return characterId === 'mihoko' && mihokoRightEyeOpen;
+}
+
+/** 判定一张牌是否为当前表宝牌或赤宝牌（用于松实玄【龙王之爱】与【破碎的祝福】） */
+export function isTileDoraOrRed(tile: TileInstance, activeDoraKinds: number[]): boolean {
+  return tile.isRed || activeDoraKinds.includes(tile.kind);
+}
+
 /** 龙门渕透华【治水透华】触发判定：新局开始时处于末位（第4位）且点数 < 13000 点 */
 export function shouldActivateStillWater(
   players: { character: { id: CharacterId }; points: number }[],
@@ -776,6 +792,98 @@ export function enforceHellIishantenRinshan(
       [deadWall[totalKans], liveWall[i]] = [liveWall[i], deadWall[totalKans]];
       return true;
     }
+  }
+  return false;
+}
+
+/** 松实玄【龙王之爱】：起手从剩余牌山优先吸引 2~3 张表宝牌或赤宝牌（严格 136 张牌守恒） */
+export function buildKuroDoraHandFromPool(
+  pool: TileInstance[],
+  activeDoraKinds: number[],
+): TileInstance[] | null {
+  if (pool.length < 13) return null;
+  const targetDoras = Math.random() < 0.55 ? 3 : 2;
+  const picked: TileInstance[] = [];
+
+  for (let i = pool.length - 1; i >= 0 && picked.length < targetDoras; i--) {
+    if (isTileDoraOrRed(pool[i], activeDoraKinds)) {
+      picked.push(pool.splice(i, 1)[0]);
+    }
+  }
+
+  while (picked.length < 13 && pool.length > 0) {
+    picked.push(pool.shift()!);
+  }
+  return picked;
+}
+
+/** 松实玄【龙王之爱】：摸牌阶段从牌山优先吸取表宝牌 / 赤宝牌 */
+export function tryKuroDoraDrawSwap(
+  liveWall: TileInstance[],
+  activeDoraKinds: number[],
+  reserveBottom: boolean,
+): boolean {
+  if (liveWall.length <= 1) return false;
+  if (isTileDoraOrRed(liveWall[0], activeDoraKinds)) return false;
+
+  const limit = reserveBottom && liveWall.length > 1 ? liveWall.length - 1 : liveWall.length;
+  for (let i = 1; i < limit; i++) {
+    if (isTileDoraOrRed(liveWall[i], activeDoraKinds)) {
+      [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 福路美穗子【右眼睁开】：扫描其他三家（含隐身东横桃子！）当前所有听牌荣和危张 */
+export function getOpponentDangerKinds(
+  players: { seatIndex: number; hand: TileInstance[]; melds: OpenMeld[] }[],
+  selfSeatIndex: number,
+): Set<number> {
+  const danger = new Set<number>();
+  for (const opp of players) {
+    if (opp.seatIndex === selfSeatIndex) continue;
+    const expected = 13 - opp.melds.length * 3;
+    if (opp.hand.length !== expected) continue;
+    const waits = getTenpaiWaits(opp.hand, opp.melds);
+    for (const w of waits) {
+      danger.add(w);
+    }
+  }
+  return danger;
+}
+
+/** 福路美穗子【右眼睁开】：摸牌时优先避开他家铳牌（优先换为安全有效张，其次任意安全牌） */
+export function swapSafeTileToFront(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+  dangerKinds: Set<number>,
+  reserveBottom: boolean,
+): boolean {
+  if (dangerKinds.size === 0 || liveWall.length <= 1) return false;
+  const myWaits = getTenpaiWaits(hand, melds);
+  const top = liveWall[0];
+  if (!dangerKinds.has(top.kind) || myWaits.includes(top.kind)) return false;
+
+  const baseShanten = calculateShanten(hand, melds);
+  const limit = reserveBottom && liveWall.length > 1 ? liveWall.length - 1 : liveWall.length;
+
+  let fallbackSafeIdx = -1;
+  for (let i = 1; i < limit; i++) {
+    const cand = liveWall[i];
+    if (dangerKinds.has(cand.kind)) continue;
+    if (fallbackSafeIdx === -1) fallbackSafeIdx = i;
+    if (calculateShanten([...hand, cand], melds) < baseShanten) {
+      [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+      return true;
+    }
+  }
+
+  if (fallbackSafeIdx !== -1) {
+    [liveWall[0], liveWall[fallbackSafeIdx]] = [liveWall[fallbackSafeIdx], liveWall[0]];
+    return true;
   }
   return false;
 }

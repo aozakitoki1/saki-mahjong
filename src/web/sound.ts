@@ -427,6 +427,51 @@ export function playSuperpower(characterId?: string): void {
     return;
   }
 
+  if (characterId === 'momoko') {
+    // 东横桃子：极轻柔的隐身空气微鸣
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'sine',
+        startOffset: i * 0.075,
+        duration: 0.36,
+        volume: 0.08,
+        attack: 0.02,
+      });
+    });
+    return;
+  }
+
+  if (characterId === 'mihoko') {
+    // 福路美穗子：清亮锐利的异色右眼聚焦音
+    [659.25, 987.77, 1318.5, 1760].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'sine',
+        startOffset: i * 0.042,
+        duration: 0.34,
+        volume: 0.13,
+        attack: 0.004,
+      });
+    });
+    return;
+  }
+
+  if (characterId === 'kuro') {
+    // 松实玄：温暖耀眼的金龙聚宝和弦
+    [523.25, 659.25, 783.99, 1046.5, 1567.98].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'triangle',
+        startOffset: i * 0.05,
+        duration: 0.38,
+        volume: 0.13,
+        attack: 0.006,
+      });
+    });
+    return;
+  }
+
   // 宫永咲 / 片冈优希 / 原村和：清澈结晶光束琶音
   const notes =
     characterId === 'yuuki'

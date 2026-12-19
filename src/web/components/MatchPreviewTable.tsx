@@ -17,7 +17,9 @@ import {
   analyzeNodokaDiscards,
   checkHisaBadWait,
   evaluateHandAura,
+  getOpponentDangerKinds,
   isImmuneToOpponentAbilities,
+  isTileDoraOrRed,
   type SuperpowerCutIn,
 } from '../../engine/abilities';
 import { SEAT_WIND_LABELS } from '../../engine/characters';
@@ -619,6 +621,40 @@ export function MatchPreviewTable({
     bottomPlayer.forbiddenDiscardKinds,
     isHumanTurn,
     visibleCounts,
+  ]);
+
+  const mihokoDangerKinds = useMemo(() => {
+    if (
+      !rules.enableSuperpowers ||
+      bottomPlayer.character.id !== 'mihoko' ||
+      !bottomPlayer.mihokoRightEyeOpen
+    ) {
+      return new Set<number>();
+    }
+    return getOpponentDangerKinds(match.players, humanIndex);
+  }, [
+    rules.enableSuperpowers,
+    bottomPlayer.character.id,
+    bottomPlayer.mihokoRightEyeOpen,
+    match.players,
+    humanIndex,
+  ]);
+
+  const kuroHandDoraCount = useMemo(() => {
+    if (!rules.enableSuperpowers || bottomPlayer.character.id !== 'kuro') return 0;
+    const all = [
+      ...bottomPlayer.hand,
+      ...(bottomPlayer.drawnTile ? [bottomPlayer.drawnTile] : []),
+      ...bottomPlayer.melds.flatMap((m) => m.tiles),
+    ];
+    return all.reduce((sum, t) => sum + (isTileDoraOrRed(t, activeDoraKinds) ? 1 : 0), 0);
+  }, [
+    rules.enableSuperpowers,
+    bottomPlayer.character.id,
+    bottomPlayer.hand,
+    bottomPlayer.drawnTile,
+    bottomPlayer.melds,
+    activeDoraKinds,
   ]);
 
   const humanUnderHellIishanten = useMemo(() => {
@@ -1492,6 +1528,39 @@ export function MatchPreviewTable({
                   bottomPlayer.toukaWelcomeActive && (
                     <span className="th-hint-pill is-tenpai">欢迎光临 · 一发自摸大幅提升</span>
                   )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'momoko' && (
+                    <span className="th-hint-pill is-ability">
+                      {bottomPlayer.momokoStealthTurns > 0
+                        ? `隐身立直诱导中 · 余 ${bottomPlayer.momokoStealthTurns} 巡`
+                        : '稀薄存在生效 · 弃牌全员禁鸣 / 立直无法荣和'}
+                    </span>
+                  )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'mihoko' && (
+                    <span className="th-hint-pill is-ability">
+                      {bottomPlayer.mihokoRightEyeOpen
+                        ? mihokoDangerKinds.size > 0
+                          ? `右眼已睁开 · 洞察到 ${mihokoDangerKinds.size} 种危张`
+                          : '右眼已睁开 · 识破隐身 / 稳健进张中'
+                        : '右眼闭目蓄势（对手听牌或余≤44枚睁眼）'}
+                    </span>
+                  )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'kuro' && (
+                    <span
+                      className={`th-hint-pill ${
+                        bottomPlayer.kuroSealedThisRound ? 'is-warn' : 'is-tenpai'
+                      }`}
+                    >
+                      {bottomPlayer.kuroSealedThisRound
+                        ? `祝福封印中（余 ${match.kuroSealNextRounds + 1} 小局含本局）`
+                        : `龙王之爱生效中 · 手握 ${kuroHandDoraCount} 枚宝牌（切宝即封印2局）`}
+                    </span>
+                  )}
                 {riichiSelecting && !discardTenpaiPreview && (
                   <span className="th-hint-pill is-warn">请选择一张高亮牌打出以宣告立直</span>
                 )}
@@ -1683,6 +1752,12 @@ export function MatchPreviewTable({
                   const isNodokaBest =
                     !riichiSelecting &&
                     Boolean(nodokaAdvice?.bestDiscardIds.includes(tile.id));
+                  const isMihokoDanger = mihokoDangerKinds.has(tile.kind);
+                  const isKuroKeepDora =
+                    rules.enableSuperpowers &&
+                    bottomPlayer.character.id === 'kuro' &&
+                    !bottomPlayer.kuroSealedThisRound &&
+                    isTileDoraOrRed(tile, activeDoraKinds);
                   const isArmed = doubleClickDiscard && armedTileId === tile.id;
                   return (
                     <div
@@ -1702,6 +1777,12 @@ export function MatchPreviewTable({
                       }}
                     >
                       {isNodokaBest && <span className="th-nodoka-best-tag">最优</span>}
+                      {isMihokoDanger && <span className="th-danger-tile-tag">危</span>}
+                      {!isMihokoDanger && isKuroKeepDora && (
+                        <span className="th-dora-keep-tag" title="切出将触发【破碎的祝福】封印 2 小局">
+                          宝
+                        </span>
+                      )}
                       <MahjongTile
                         code={tile.code}
                         size="lg"
@@ -1745,6 +1826,18 @@ export function MatchPreviewTable({
                       {!riichiSelecting &&
                         Boolean(nodokaAdvice?.bestDiscardIds.includes(bottomPlayer.drawnTile.id)) && (
                           <span className="th-nodoka-best-tag">最优</span>
+                        )}
+                      {mihokoDangerKinds.has(bottomPlayer.drawnTile.kind) && (
+                        <span className="th-danger-tile-tag">危</span>
+                      )}
+                      {!mihokoDangerKinds.has(bottomPlayer.drawnTile.kind) &&
+                        rules.enableSuperpowers &&
+                        bottomPlayer.character.id === 'kuro' &&
+                        !bottomPlayer.kuroSealedThisRound &&
+                        isTileDoraOrRed(bottomPlayer.drawnTile, activeDoraKinds) && (
+                          <span className="th-dora-keep-tag" title="切出将触发【破碎的祝福】封印 2 小局">
+                            宝
+                          </span>
                         )}
                       <MahjongTile
                         code={bottomPlayer.drawnTile.code}
@@ -2054,6 +2147,25 @@ export function MatchPreviewTable({
                     : match.stillWaterTriggered
                       ? '治水透华：本场已触发完毕'
                       : '治水透华：末位且点数 < 13000 自动触发 3 小局',
+                );
+              } else if (cid === 'momoko') {
+                liveStatuses.push('稀薄存在：弃牌禁鸣 / 立直无法荣和（原村和与睁眼美穗子免疫）');
+                liveStatuses.push(
+                  target.momokoStealthTurns > 0
+                    ? `隐身立直诱导：生效中（余 ${target.momokoStealthTurns} 巡）`
+                    : '隐身立直：立直后持续 3 巡诱导放铳',
+                );
+              } else if (cid === 'mihoko') {
+                liveStatuses.push(
+                  target.mihokoRightEyeOpen
+                    ? '右眼已睁开：手牌危张透视 · 识破桃子隐身 · 稳健进张'
+                    : '右眼待睁开：任意对手听牌/立直或余牌 ≤ 44 枚自动触发',
+                );
+              } else if (cid === 'kuro') {
+                liveStatuses.push(
+                  target.kuroSealedThisRound
+                    ? `破碎的祝福：封印中（含本局余 ${match.kuroSealNextRounds + 1} 小局）`
+                    : '龙王之爱：生效中（摸牌持续吸宝，切宝牌即封印 2 小局）',
                 );
               }
             }

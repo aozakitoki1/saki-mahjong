@@ -184,6 +184,93 @@ export const CHARACTERS: CharacterProfile[] = [
       },
     ],
   },
+  {
+    id: 'momoko',
+    name: '东横桃子',
+    rubyName: 'Touyoko Momoko',
+    school: '鹤贺学园',
+    title: '隐身幽灵',
+    archetype: '全员禁鸣 · 隐身诱导',
+    quote: '「……那个，前辈，桃子其实一直坐在这里的说。」',
+    accentColor: '#94a3b8',
+    accentGlow: 'rgba(148, 163, 184, 0.36)',
+    badgeBg: 'rgba(100, 116, 139, 0.22)',
+    abilities: [
+      {
+        id: 'momoko_stealth',
+        name: '稀薄存在',
+        triggerType: 'passive',
+        badgeText: '全场隐身',
+        summary: '打出的牌无法被吃、碰、杠；已立直对手无法荣和桃子的弃牌且振听依旧生效。',
+        ruleDetail:
+          '对所有 AI 与真人玩家均生效（仅原村和与睁眼福路美穗子免疫）：桃子切出的牌禁止被吃/碰/明杠；立直中对手若遇到桃子打出和牌张无法荣和并默默触发立直振听。',
+      },
+      {
+        id: 'momoko_silent_riichi',
+        name: '隐身立直',
+        triggerType: 'passive',
+        badgeText: '3巡诱导',
+        summary: '静默立直后 3 巡内诱导对手摸入桃子和牌张，且 AI 不会因桃子立直弃和。',
+        ruleDetail:
+          '立直后持续 3 巡，其他三家（原村和与睁眼美穗子除外）有较高概率摸入桃子的听牌张作为废牌切出放铳。',
+      },
+    ],
+  },
+  {
+    id: 'mihoko',
+    name: '福路美穗子',
+    rubyName: 'Fukuji Mihoko',
+    school: '风越女子高中',
+    title: '右眼守护者',
+    archetype: '危张透视 · 识破隐身',
+    quote: '「睁开右眼……牌桌上的风向，我已经看清了。」',
+    accentColor: '#3b82f6',
+    accentGlow: 'rgba(59, 130, 246, 0.35)',
+    badgeBg: 'rgba(37, 99, 235, 0.2)',
+    abilities: [
+      {
+        id: 'mihoko_right_eye',
+        name: '右眼睁开',
+        triggerType: 'conditional_form',
+        badgeText: '中盘/立直睁眼',
+        summary: '对手听牌/立直或进入中盘时自动睁眼：手牌标出危张，识破桃子隐身并稳健避铳进张。',
+        ruleDetail:
+          '剩余牌山 ≤ 44 枚或场上任意对手听牌/立直时睁开异色右眼：自家手牌高亮标注会点炮的「危」牌，完全看破东横桃子隐身，且摸牌避开铳牌并提升有效进张。',
+      },
+    ],
+  },
+  {
+    id: 'kuro',
+    name: '松实玄',
+    rubyName: 'Matsumi Kuro',
+    school: '阿知贺女子学院',
+    title: '龙王之爱',
+    archetype: '聚宝高打点 · 禁切宝牌',
+    quote: '「宝牌们总是很喜欢跑到我手里来呢……绝对不能丢掉它们！」',
+    accentColor: '#f59e0b',
+    accentGlow: 'rgba(245, 158, 11, 0.38)',
+    badgeBg: 'rgba(217, 119, 6, 0.22)',
+    abilities: [
+      {
+        id: 'kuro_dragon_love',
+        name: '龙王之爱',
+        triggerType: 'passive',
+        badgeText: '起手+摸牌聚宝',
+        summary: '起手必定吸引 2~3 张宝牌/赤宝牌，摸牌阶段持续高概率吸取牌山剩余宝牌。',
+        ruleDetail:
+          '严格遵守 136 张牌守恒：开局从牌山优先抓取 2~3 枚表宝牌或赤宝牌，之后每次摸牌只要牌山仍有宝牌/赤宝牌即有 65% 概率优先摸入。',
+      },
+      {
+        id: 'kuro_broken_blessing',
+        name: '破碎的祝福',
+        triggerType: 'passive',
+        badgeText: '切宝封印 2 局',
+        summary: '一旦打出任何一张表宝牌或赤宝牌，【龙王之爱】立刻封印失效，持续 2 小局。',
+        ruleDetail:
+          '切出表宝牌或赤宝牌后，本局剩余时间及接下来 2 小局（含连庄）均失去聚宝能力，满 2 小局后自动恢复祝福。',
+      },
+    ],
+  },
 ];
 
 export const CHARACTER_MAP: Record<CharacterId, CharacterProfile> = CHARACTERS.reduce(
