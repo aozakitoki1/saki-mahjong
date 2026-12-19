@@ -212,19 +212,51 @@ function shuffle<T>(list: T[]): T[] {
   return arr;
 }
 
+export type AiOpponentSlot = CharacterId | 'random';
+
 export function buildMatchSeats(
   playerCharacterId: CharacterId,
   startingPoints: number,
   allowDuplicateAiCharacters: boolean,
+  aiOpponents: readonly [AiOpponentSlot, AiOpponentSlot, AiOpponentSlot] = [
+    'random',
+    'random',
+    'random',
+  ],
 ): SeatedPlayer[] {
   const playerChar = CHARACTER_MAP[playerCharacterId];
-  const aiPool = allowDuplicateAiCharacters
-    ? CHARACTERS
-    : CHARACTERS.filter((c) => c.id !== playerCharacterId);
+  const chosenAiChars: (CharacterProfile | null)[] = [null, null, null];
+  const usedIds = new Set<CharacterId>(allowDuplicateAiCharacters ? [] : [playerCharacterId]);
 
-  const chosenAiChars: CharacterProfile[] = allowDuplicateAiCharacters
-    ? Array.from({ length: 3 }, () => aiPool[Math.floor(Math.random() * aiPool.length)])
-    : shuffle(aiPool).slice(0, 3);
+  // 先填入玩家手动指定的 AI 角色
+  aiOpponents.forEach((slot, idx) => {
+    if (slot === 'random') return;
+    if (!allowDuplicateAiCharacters && usedIds.has(slot)) return;
+    const profile = CHARACTER_MAP[slot];
+    if (profile) {
+      chosenAiChars[idx] = profile;
+      if (!allowDuplicateAiCharacters) usedIds.add(slot);
+    }
+  });
+
+  // 其余设为「随机」的槽位从剩余角色池随机抽取
+  const randomPool = shuffle(
+    allowDuplicateAiCharacters
+      ? [...CHARACTERS]
+      : CHARACTERS.filter((c) => !usedIds.has(c.id)),
+  );
+  let poolCursor = 0;
+  for (let i = 0; i < 3; i++) {
+    if (chosenAiChars[i]) continue;
+    if (allowDuplicateAiCharacters) {
+      chosenAiChars[i] = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+    } else {
+      chosenAiChars[i] =
+        randomPool[poolCursor++] ?? CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)];
+    }
+  }
+
+  const resolvedAi = chosenAiChars as CharacterProfile[];
 
   const randomizedWinds = shuffle(SEAT_WINDS);
   const rawPlayers: Omit<SeatedPlayer, 'seatWind'>[] = [
@@ -234,7 +266,7 @@ export function buildMatchSeats(
       character: playerChar,
       points: startingPoints,
     },
-    ...chosenAiChars.map((char, idx) => ({
+    ...resolvedAi.map((char, idx) => ({
       isHuman: false,
       displayName: `AI ${idx + 1} · ${char.name}`,
       character: char,

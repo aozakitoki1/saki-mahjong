@@ -1,30 +1,42 @@
 import { useRef } from 'react';
-import { ArrowLeft, ImagePlus, Play, Zap } from 'lucide-react';
-import { CHARACTERS, CHARACTER_MAP } from '../../engine/characters';
+import { ArrowLeft, ImagePlus, Play, Shuffle, Zap } from 'lucide-react';
+import { CHARACTERS, CHARACTER_MAP, type AiOpponentSlot } from '../../engine/characters';
 import type { CharacterId, RoomRules } from '../../engine/types';
 import { CharacterPortrait } from './CharacterPortrait';
 
 interface CharacterSelectPanelProps {
   selectedId: CharacterId;
+  aiOpponents: [AiOpponentSlot, AiOpponentSlot, AiOpponentSlot];
   rules: RoomRules;
   customPortraits: Partial<Record<CharacterId, string>>;
   onUploadPortrait: (id: CharacterId, url: string) => void;
   onSelect: (id: CharacterId) => void;
+  onChangeAiOpponents: (next: [AiOpponentSlot, AiOpponentSlot, AiOpponentSlot]) => void;
   onBack: () => void;
   onStartMatch: () => void;
 }
 
 export function CharacterSelectPanel({
   selectedId,
+  aiOpponents,
   rules,
   customPortraits,
   onUploadPortrait,
   onSelect,
+  onChangeAiOpponents,
   onBack,
   onStartMatch,
 }: CharacterSelectPanelProps) {
   const activeChar = CHARACTER_MAP[selectedId];
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const hasCustomAi = aiOpponents.some((slot) => slot !== 'random');
+
+  const handleAiSlotChange = (index: 0 | 1 | 2, value: AiOpponentSlot) => {
+    const next = [...aiOpponents] as [AiOpponentSlot, AiOpponentSlot, AiOpponentSlot];
+    next[index] = value;
+    onChangeAiOpponents(next);
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -125,6 +137,57 @@ export function CharacterSelectPanel({
                 </button>
               );
             })}
+          </div>
+
+          {/* 自选 3 位 AI 对手（默认全部随机，方便专门约战测试各角色超能力） */}
+          <div className="ba-ai-lineup-bar">
+            <div className="ba-ai-lineup-head">
+              <span>AI 对手阵容</span>
+              {hasCustomAi && (
+                <button
+                  type="button"
+                  className="ba-ai-reset-btn"
+                  onClick={() => onChangeAiOpponents(['random', 'random', 'random'])}
+                >
+                  <Shuffle size={13} /> 全部随机
+                </button>
+              )}
+            </div>
+            <div className="ba-ai-slots-row">
+              {([0, 1, 2] as const).map((slotIdx) => {
+                const current = aiOpponents[slotIdx];
+                return (
+                  <label key={slotIdx} className="ba-ai-slot-picker">
+                    <span>AI {slotIdx + 1}</span>
+                    <select
+                      value={current}
+                      aria-label={`选择 AI ${slotIdx + 1} 角色`}
+                      onChange={(e) =>
+                        handleAiSlotChange(slotIdx, e.target.value as AiOpponentSlot)
+                      }
+                    >
+                      <option value="random">随机角色</option>
+                      {CHARACTERS.map((c) => {
+                        const takenBySelf = !rules.allowDuplicateAiCharacters && c.id === selectedId;
+                        const takenByOtherAi =
+                          !rules.allowDuplicateAiCharacters &&
+                          aiOpponents.some((other, i) => i !== slotIdx && other === c.id);
+                        return (
+                          <option
+                            key={c.id}
+                            value={c.id}
+                            disabled={takenBySelf || takenByOtherAi}
+                          >
+                            {c.name}
+                            {takenBySelf ? '（已选）' : takenByOtherAi ? '（已上场）' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
           </div>
 
           <div className="ba-roster-footer">

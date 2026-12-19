@@ -655,6 +655,75 @@ button:focus-visible {
   gap: 11px;
 }
 
+.ba-ai-lineup-bar {
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ba-ai-lineup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ba-ink);
+}
+
+.ba-ai-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--ba-cyan-deep);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ba-ai-reset-btn:hover {
+  text-decoration: underline;
+}
+
+.ba-ai-slots-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ba-ai-slot-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ba-ai-slot-picker span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ba-ink-soft);
+}
+
+.ba-ai-slot-picker select {
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--ba-line);
+  background: #f8fbff;
+  color: var(--ba-ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ba-ai-slot-picker select:focus {
+  outline: none;
+  border-color: var(--ba-cyan);
+}
+
 .ba-student-card {
   padding: 0;
   border-radius: 13px;
@@ -747,6 +816,15 @@ button:focus-visible {
   position: relative;
   overflow: hidden;
   background: #f2f7fc;
+}
+
+.ba-table-portrait-slot.is-clickable {
+  cursor: pointer;
+  transition: filter 0.16s ease;
+}
+
+.ba-table-portrait-slot.is-clickable:hover {
+  filter: brightness(1.03);
 }
 
 .ba-table-portrait-slot.is-self {
@@ -2193,6 +2271,139 @@ button:focus-visible {
   color: #0369a1;
   font-size: 0.74rem;
   font-weight: 700;
+}
+
+/* 双击防误触模式下预选抬起状态 */
+.th-hand-slot.is-armed {
+  transform: translateY(-13px);
+  z-index: 4;
+}
+
+/* 局内点击立绘弹出的角色技能与实时状态速查卡 */
+.th-skill-modal {
+  max-width: 520px;
+}
+
+.th-skill-modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.th-skill-modal-thumb {
+  width: 68px;
+  height: 82px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--ba-line);
+}
+
+.th-skill-modal-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.th-skill-modal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.th-skill-wind-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef5fd;
+  color: var(--ba-ink);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.th-skill-riichi-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.th-skill-modal-meta h3 {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+  color: var(--ba-ink);
+}
+
+.th-skill-modal-meta p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ba-ink-soft);
+}
+
+.th-skill-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--ba-line);
+  background: #f8fbff;
+  color: var(--ba-ink-soft);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.th-skill-close-btn:hover {
+  background: var(--ba-cyan-soft);
+  color: var(--ba-cyan-deep);
+}
+
+.th-skill-live-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f0f8ff;
+  border: 1px solid #cde4fb;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.th-skill-live-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ba-cyan-deep);
+}
+
+.th-skill-live-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.th-skill-live-pills span {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #d7e8f9;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ba-ink);
+}
+
+.th-skill-ability-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.th-skill-ability-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fbff;
+  border: 1px solid var(--ba-line);
 }
 
 .th-result-footer {

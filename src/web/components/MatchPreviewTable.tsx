@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LogOut,
   Menu,
+  MousePointerClick,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
@@ -10,6 +11,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   analyzeNodokaDiscards,
@@ -169,6 +171,18 @@ export function MatchPreviewTable({
   const [hoveredKind, setHoveredKind] = useState<number | null>(null);
   /** 鼠标悬停自家手牌时用于预览「切出此张后听什么牌及未见剩余枚数」 */
   const [hoveredHandTileId, setHoveredHandTileId] = useState<string | null>(null);
+  /** 双击出牌防误触模式（持久化至本地，可在右上角菜单随时切换） */
+  const [doubleClickDiscard, setDoubleClickDiscard] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('saki_mahjong_double_click_discard') === '1';
+    } catch {
+      return false;
+    }
+  });
+  /** 双击模式下当前已选中待切的手牌 id */
+  const [armedTileId, setArmedTileId] = useState<string | null>(null);
+  /** 局内点击立绘弹出的角色技能与实时状态速查窗口（seatIndex） */
+  const [inspectedSeat, setInspectedSeat] = useState<number | null>(null);
 
   /** 思考限时倒计时（仅当友人场规则选择 5+20 或 3+5 时启用） */
   const baseLimitSec =
@@ -216,6 +230,32 @@ export function MatchPreviewTable({
     const onFirstGesture = () => unlockAudio();
     window.addEventListener('pointerdown', onFirstGesture, { once: true });
     return () => window.removeEventListener('pointerdown', onFirstGesture);
+  }, []);
+
+  const handleToggleDoubleClick = () => {
+    setDoubleClickDiscard((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('saki_mahjong_double_click_discard', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+    setArmedTileId(null);
+    playUiClick();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInspectedSeat(null);
+        setArmedTileId(null);
+        setRiichiSelecting(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const handleToggleMute = () => {
@@ -316,12 +356,13 @@ export function MatchPreviewTable({
     }
   }, [match.lastResult]);
 
-  // 退出鸣牌阶段时自动收起吃牌组合面板，切换回合时清除手牌悬停预览
+  // 退出鸣牌阶段时自动收起吃牌组合面板，切换回合时清除手牌悬停与双击预选
   useEffect(() => {
     if (match.phase !== 'awaiting_call') {
       setChiPicking(false);
     }
     setHoveredHandTileId(null);
+    setArmedTileId(null);
   }, [match.phase, match.currentTurn]);
 
   const humanIndex = useMemo(
@@ -425,15 +466,16 @@ export function MatchPreviewTable({
     return seen.map((c) => Math.max(0, 4 - c));
   }, [visibleCounts, bottomPlayer.hand, bottomPlayer.drawnTile]);
 
-  /** 轮到玩家出牌时，悬停某张手牌实时预览「切这张听什么牌（含未见余数与竹井久恶听标识）」 */
+  /** 轮到玩家出牌时，悬停或预选某张手牌实时预览「切这张听什么牌（含未见余数与竹井久恶听标识）」 */
+  const previewTargetTileId = hoveredHandTileId ?? armedTileId;
   const discardTenpaiPreview = useMemo(() => {
-    if (!isHumanTurn || !hoveredHandTileId) return null;
-    if (bottomPlayer.isRiichi && bottomPlayer.drawnTile?.id !== hoveredHandTileId) return null;
+    if (!isHumanTurn || !previewTargetTileId) return null;
+    if (bottomPlayer.isRiichi && bottomPlayer.drawnTile?.id !== previewTargetTileId) return null;
 
     const all = bottomPlayer.drawnTile
       ? [...bottomPlayer.hand, bottomPlayer.drawnTile]
       : [...bottomPlayer.hand];
-    const target = all.find((t) => t.id === hoveredHandTileId);
+    const target = all.find((t) => t.id === previewTargetTileId);
     if (!target) return null;
     if (bottomPlayer.forbiddenDiscardKinds.includes(target.kind)) return null;
     if (riichiSelecting && !riichiDiscardableIds.includes(target.id)) return null;
@@ -462,7 +504,7 @@ export function MatchPreviewTable({
     };
   }, [
     isHumanTurn,
-    hoveredHandTileId,
+    previewTargetTileId,
     bottomPlayer.isRiichi,
     bottomPlayer.drawnTile,
     bottomPlayer.hand,
@@ -729,6 +771,12 @@ export function MatchPreviewTable({
 
     if (riichiSelecting) {
       if (!riichiDiscardableIds.includes(tileId)) return;
+      if (doubleClickDiscard && armedTileId !== tileId) {
+        setArmedTileId(tileId);
+        playUiClick();
+        return;
+      }
+      setArmedTileId(null);
       setRiichiSelecting(false);
       setMatch((prev) =>
         performDiscard(prev, humanIndex, tileId, {
@@ -747,6 +795,13 @@ export function MatchPreviewTable({
       return;
     }
 
+    if (doubleClickDiscard && armedTileId !== tileId) {
+      setArmedTileId(tileId);
+      playUiClick();
+      return;
+    }
+
+    setArmedTileId(null);
     setMatch((prev) => performDiscard(prev, humanIndex, tileId, { autoSort }));
   };
 
@@ -828,9 +883,23 @@ export function MatchPreviewTable({
 
     return (
       <div
-        className={`ba-table-portrait-slot ${player.isHuman ? 'is-self' : ''} ${
+        role="button"
+        tabIndex={0}
+        title="点击查看该角色详细技能与本局实时状态"
+        className={`ba-table-portrait-slot is-clickable ${player.isHuman ? 'is-self' : ''} ${
           isTurn ? 'is-active-seat' : ''
         } ${aura && aura.level !== 'none' ? `aura-${aura.level}` : ''}`}
+        onClick={() => {
+          playUiClick();
+          setInspectedSeat(player.seatIndex);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            playUiClick();
+            setInspectedSeat(player.seatIndex);
+          }
+        }}
       >
         <CharacterPortrait
           character={player.character}
@@ -1044,6 +1113,15 @@ export function MatchPreviewTable({
                     }}
                   />
                 </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleToggleDoubleClick}
+                  title="开启后需先单击选中手牌，再点一次才切出，防止误触"
+                >
+                  <MousePointerClick size={15} />
+                  {doubleClickDiscard ? '出牌：双击防误触' : '出牌：单击直接切'}
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -1605,10 +1683,11 @@ export function MatchPreviewTable({
                   const isNodokaBest =
                     !riichiSelecting &&
                     Boolean(nodokaAdvice?.bestDiscardIds.includes(tile.id));
+                  const isArmed = doubleClickDiscard && armedTileId === tile.id;
                   return (
                     <div
                       key={tile.id}
-                      className={`th-hand-slot ${
+                      className={`th-hand-slot ${isArmed ? 'is-armed' : ''} ${
                         (riichiSelecting && !isRiichiTarget) || (isHumanTurn && isForbidden)
                           ? 'is-dimmed'
                           : ''
@@ -1628,7 +1707,7 @@ export function MatchPreviewTable({
                         size="lg"
                         pose="standing"
                         interactive={canClick}
-                        highlighted={isRiichiTarget || isNodokaBest}
+                        highlighted={isRiichiTarget || isNodokaBest || isArmed}
                         onClick={() => handleTileClick(tile.id, tile.kind)}
                       />
                     </div>
@@ -1638,6 +1717,12 @@ export function MatchPreviewTable({
                 {/* 永久预留摸牌占位（仅在未鸣牌后等待切牌时占位），防止摸牌顶移 */}
                 <div
                   className={`ba-drawn-spacer th-hand-slot th-drawn-fixed-slot ${
+                    bottomPlayer.drawnTile &&
+                    doubleClickDiscard &&
+                    armedTileId === bottomPlayer.drawnTile.id
+                      ? 'is-armed'
+                      : ''
+                  } ${
                     bottomPlayer.drawnTile &&
                     riichiSelecting &&
                     !riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)
@@ -1673,6 +1758,7 @@ export function MatchPreviewTable({
                         highlighted={
                           (riichiSelecting &&
                             riichiDiscardableIds.includes(bottomPlayer.drawnTile.id)) ||
+                          (doubleClickDiscard && armedTileId === bottomPlayer.drawnTile.id) ||
                           (!riichiSelecting &&
                             Boolean(
                               nodokaAdvice?.bestDiscardIds.includes(bottomPlayer.drawnTile.id),
@@ -1928,6 +2014,122 @@ export function MatchPreviewTable({
               </div>
             </div>
           )}
+
+          {/* 局内点击立绘速查角色技能与当前实时状态 */}
+          {inspectedSeat !== null && match.players[inspectedSeat] && (() => {
+            const target = match.players[inspectedSeat];
+            const cid = target.character.id;
+            const liveStatuses: string[] = [];
+            if (!rules.enableSuperpowers) {
+              liveStatuses.push('当前房间为纯日麻模式（超能力已关闭）');
+            } else {
+              if (cid === 'saki') {
+                liveStatuses.push(`对子成面：已触发 ${target.sakiTripletTriggers}/3 次`);
+                if (target.sakiTripletCooldown > 0) {
+                  liveStatuses.push(`冷却中（余 ${target.sakiTripletCooldown} 巡）`);
+                }
+              } else if (cid === 'yuuki') {
+                liveStatuses.push(
+                  match.roundWind === 'east' ? '东场爆发：生效中' : '非东场（东场能力休眠）',
+                );
+              } else if (cid === 'nodoka') {
+                liveStatuses.push('数字免疫：常驻生效（无视一切对手负面效果）');
+                if (target.nodokaOptimalBonus) liveStatuses.push('牌效进张加成：下巡生效');
+              } else if (cid === 'koromo') {
+                liveStatuses.push(
+                  match.haiteiDomainOwner === target.seatIndex
+                    ? '海底领域 · 地狱一向听：本局生效中'
+                    : '海底领域：将于东4/南4局（含连庄）自动发动',
+                );
+              } else if (cid === 'hisa') {
+                liveStatuses.push(`逆境蓄力：${target.hisaAdversityCharge} 层`);
+                liveStatuses.push('恶听条件：嵌张 / 单骑 / 剩余 ≤ 2 枚');
+              } else if (cid === 'touka') {
+                liveStatuses.push(
+                  target.toukaWelcomeActive ? '欢迎光临：已激活（一发自摸大幅提升）' : '欢迎光临：4番以上立直触发',
+                );
+                liveStatuses.push(
+                  match.stillWaterOwner === target.seatIndex
+                    ? `治水透华：生效中（余 ${match.stillWaterRemainingRounds} 小局）`
+                    : match.stillWaterTriggered
+                      ? '治水透华：本场已触发完毕'
+                      : '治水透华：末位且点数 < 13000 自动触发 3 小局',
+                );
+              }
+            }
+            return (
+              <div
+                className="th-result-backdrop"
+                role="dialog"
+                aria-label={`${target.character.name} 技能速查`}
+                onClick={() => setInspectedSeat(null)}
+              >
+                <div
+                  className="th-result-card th-skill-modal"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <header className="th-skill-modal-head">
+                    <div className="th-skill-modal-thumb">
+                      <CharacterPortrait
+                        character={target.character}
+                        customUrl={customPortraits[cid]}
+                        variant="card"
+                      />
+                    </div>
+                    <div className="th-skill-modal-meta">
+                      <div className="th-skill-modal-chips">
+                        <span className="ba-school-chip">{target.character.school}</span>
+                        <span className="th-skill-wind-chip">
+                          {SEAT_WIND_LABELS[target.seatWind]}家 · {target.points.toLocaleString()} 点
+                        </span>
+                        {target.isRiichi && (
+                          <span className="th-skill-riichi-chip">
+                            {target.isDoubleRiichi ? '双立直' : '立直中'}
+                          </span>
+                        )}
+                      </div>
+                      <h3>
+                        {target.character.name} {target.isHuman ? '（你）' : '（AI）'}
+                      </h3>
+                      <p>{target.character.quote}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="th-skill-close-btn"
+                      aria-label="关闭技能面板"
+                      onClick={() => setInspectedSeat(null)}
+                    >
+                      <X size={18} />
+                    </button>
+                  </header>
+
+                  <div className="th-skill-live-box">
+                    <span className="th-skill-live-label">
+                      <Zap size={14} /> 本局实时状态
+                    </span>
+                    <div className="th-skill-live-pills">
+                      {liveStatuses.map((s, idx) => (
+                        <span key={idx}>{s}</span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="th-skill-ability-list">
+                    {target.character.abilities.map((ab) => (
+                      <div key={ab.id} className="th-skill-ability-card">
+                        <div className="ba-ability-item-top">
+                          <strong>【{ab.name}】</strong>
+                          <span className="ba-ability-badge">{ab.badgeText}</span>
+                        </div>
+                        <p className="ba-ability-summary">{ab.summary}</p>
+                        <p className="ba-ability-rule">{ab.ruleDetail}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 终局排名浮层 */}
           {match.phase === 'match_over' && (

@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { Play, SlidersHorizontal, Users } from 'lucide-react';
-import { buildMatchSeats, CHARACTER_MAP } from '../engine/characters';
+import {
+  buildMatchSeats,
+  CHARACTER_MAP,
+  type AiOpponentSlot,
+} from '../engine/characters';
 import { DEFAULT_ROOM_RULES, MATCH_LENGTH_LABELS } from '../engine/rules';
 import type { CharacterId, RoomRules, SeatedPlayer } from '../engine/types';
 import { CharacterPortrait } from './components/CharacterPortrait';
@@ -15,16 +19,34 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('lobby');
   const [rules, setRules] = useState<RoomRules>({ ...DEFAULT_ROOM_RULES });
   const [selectedChar, setSelectedChar] = useState<CharacterId>('saki');
+  const [aiOpponents, setAiOpponents] = useState<
+    [AiOpponentSlot, AiOpponentSlot, AiOpponentSlot]
+  >(['random', 'random', 'random']);
   const [customPortraits, setCustomPortraits] = useState<Partial<Record<CharacterId, string>>>({});
   const [seats, setSeats] = useState<SeatedPlayer[]>(() =>
     buildMatchSeats(
       'saki',
       DEFAULT_ROOM_RULES.startingPoints,
       DEFAULT_ROOM_RULES.allowDuplicateAiCharacters,
+      ['random', 'random', 'random'],
     ),
   );
 
   const activeChar = CHARACTER_MAP[selectedChar];
+
+  const handleSelectChar = (id: CharacterId) => {
+    setSelectedChar(id);
+    // 若规则不允许重复角色，且某个 AI 槽位正好选了新切换的主角，自动重置该槽位为随机
+    if (!rules.allowDuplicateAiCharacters) {
+      setAiOpponents((prev) =>
+        prev.map((slot) => (slot === id ? 'random' : slot)) as [
+          AiOpponentSlot,
+          AiOpponentSlot,
+          AiOpponentSlot,
+        ],
+      );
+    }
+  };
 
   const handleUploadPortrait = (id: CharacterId, url: string) => {
     setCustomPortraits((prev) => ({ ...prev, [id]: url }));
@@ -38,6 +60,7 @@ export default function App() {
         selectedChar,
         rules.startingPoints,
         rules.allowDuplicateAiCharacters,
+        aiOpponents,
       ),
     );
     setScreen('table');
@@ -128,10 +151,12 @@ export default function App() {
       {screen === 'characters' && (
         <CharacterSelectPanel
           selectedId={selectedChar}
+          aiOpponents={aiOpponents}
           rules={rules}
           customPortraits={customPortraits}
           onUploadPortrait={handleUploadPortrait}
-          onSelect={setSelectedChar}
+          onSelect={handleSelectChar}
+          onChangeAiOpponents={setAiOpponents}
           onBack={() => setScreen('lobby')}
           onStartMatch={handleStartMatch}
         />
