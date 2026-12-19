@@ -518,6 +518,52 @@ export function playSuperpower(characterId?: string): void {
     return;
   }
 
+  if (characterId === 'kei') {
+    // 荒川憩：沉稳锐利的炽红上行节拍
+    playTone(ctx, { freq: 220, endFreq: 330, type: 'triangle', duration: 0.25, volume: 0.22, attack: 0.005 });
+    [440, 587.33, 659.25, 880].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'triangle',
+        startOffset: i * 0.045,
+        duration: 0.3,
+        volume: 0.14,
+        attack: 0.005,
+      });
+    });
+    return;
+  }
+
+  if (characterId === 'komaki') {
+    // 神代小莳：雾岛神乐铃与空灵神殿钟鸣
+    [587.33, 880, 1174.66, 1760, 2349.32].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'sine',
+        startOffset: i * 0.055,
+        duration: 0.46,
+        volume: 0.12,
+        attack: 0.008,
+      });
+    });
+    return;
+  }
+
+  if (characterId === 'maho') {
+    // 梦乃真帆：活泼俏皮的轻快模仿双音跃动
+    [523.25, 659.25, 783.99, 1046.5, 987.77, 1318.5].forEach((f, i) => {
+      playTone(ctx, {
+        freq: f,
+        type: 'sine',
+        startOffset: i * 0.04,
+        duration: 0.26,
+        volume: 0.11,
+        attack: 0.005,
+      });
+    });
+    return;
+  }
+
   // 宫永咲 / 片冈优希 / 原村和：清澈结晶光束琶音
   const notes =
     characterId === 'yuuki'

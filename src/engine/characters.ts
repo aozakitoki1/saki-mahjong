@@ -367,6 +367,84 @@ export const CHARACTERS: CharacterProfile[] = [
       },
     ],
   },
+  {
+    id: 'kei',
+    name: '荒川憩',
+    rubyName: 'Arakawa Kei',
+    school: '三箇牧高中',
+    title: '个人战亚军',
+    archetype: '连击蓄势 · 立直对攻',
+    quote: '「节奏已经握在手里了——接下来，一口气拉开分差吧。」',
+    accentColor: '#ef4444',
+    accentGlow: 'rgba(239, 68, 68, 0.36)',
+    badgeBg: 'rgba(220, 38, 38, 0.2)',
+    abilities: [
+      {
+        id: 'kei_momentum',
+        name: '亚军之势',
+        triggerType: 'passive',
+        badgeText: '跨局蓄势 0~3 层',
+        summary: '每和牌 1 次叠加 1 层「势」（放铳减 1 层，流局保留）：逐层强化起手向听与进张。',
+        ruleDetail:
+          '1层起手良形，2层起手必≤2向听，3层起手必1向听且大幅提升摸牌进张、宝牌亲和与自摸率。',
+      },
+      {
+        id: 'kei_unshakable',
+        name: '不动心',
+        triggerType: 'passive',
+        badgeText: '抗压对攻',
+        summary: '只要场上有任意对手宣告立直，憩自身的有效进张与自摸概率反而提升 +25%。',
+        ruleDetail:
+          '面对对手立直施压毫不退缩，对攻阶段进张与听牌自摸权重逆势提升。',
+      },
+    ],
+  },
+  {
+    id: 'komaki',
+    name: '神代小莳',
+    rubyName: 'Jindai Komaki',
+    school: '永水女子高中',
+    title: '雾岛神女',
+    archetype: '随机降神 · 战神护体',
+    quote: '「雾岛的神明大人……今天也请借给我力量吧。」',
+    accentColor: '#a855f7',
+    accentGlow: 'rgba(168, 85, 247, 0.38)',
+    badgeBg: 'rgba(147, 51, 234, 0.22)',
+    abilities: [
+      {
+        id: 'komaki_possession',
+        name: '雾岛降神',
+        triggerType: 'conditional_form',
+        badgeText: '开局随机降临',
+        summary: '每局随机降临强运之神/役牌之神/战神凭依，或 15% 概率安睡小憩强化下局大神。',
+        ruleDetail:
+          '【强运之神】起手1向听+宝牌；【役牌之神】起手双役牌对子+成刻加成；【战神凭依】他人立直时触发快速进张且接下来 5 巡打出的牌绝不点炮；【安睡小憩】本局无能力但下局必降临强化大神。',
+      },
+    ],
+  },
+  {
+    id: 'maho',
+    name: '梦乃真帆',
+    rubyName: 'Yumeno Maho',
+    school: '清澄高中',
+    title: '临摹新星',
+    archetype: '复刻强敌 · 成长熟练',
+    quote: '「哇！前辈的打法好厉害，真帆也试着照样学一次！」',
+    accentColor: '#fb7185',
+    accentGlow: 'rgba(251, 113, 133, 0.36)',
+    badgeBg: 'rgba(225, 29, 72, 0.2)',
+    abilities: [
+      {
+        id: 'maho_mimicry',
+        name: '天赋临摹',
+        triggerType: 'conditional_form',
+        badgeText: '复刻同桌角色',
+        summary: '每小局从同桌 3 位对手中随机临摹 1 人的核心超能力（首次 80% 熟练，再次临摹 100%）。',
+        ruleDetail:
+          '可完整体验被临摹角色的核心机制与专属提示（如原村和最优标、美穗子红危标、园城寺怜一巡先/二巡先、天江衣气场感应等）；同一场内第 2 次临摹同一角色熟练度拉满至 100%！',
+      },
+    ],
+  },
 ];
 
 export const CHARACTER_MAP: Record<CharacterId, CharacterProfile> = CHARACTERS.reduce(

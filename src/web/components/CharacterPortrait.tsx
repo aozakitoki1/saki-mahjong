@@ -83,6 +83,24 @@ const PORTRAIT_THEMES: Record<
     kanji: '華',
     sub: 'SENRIYAMA · 12',
   },
+  kei: {
+    bg: 'linear-gradient(160deg, #fee2e2 0%, #fecaca 52%, #ffedd5 100%)',
+    ribbon: '#dc2626',
+    kanji: '憩',
+    sub: 'SANGAMAKI · 13',
+  },
+  komaki: {
+    bg: 'linear-gradient(160deg, #f3e8ff 0%, #e9d5ff 52%, #fce7f3 100%)',
+    ribbon: '#9333ea',
+    kanji: '蒔',
+    sub: 'EISUI · 14',
+  },
+  maho: {
+    bg: 'linear-gradient(160deg, #ffe4e6 0%, #fecdd3 52%, #e0f2fe 100%)',
+    ribbon: '#e11d48',
+    kanji: '帆',
+    sub: 'KIYOSUMI · 15',
+  },
 };
 
 const EXTENSIONS = ['png', 'webp', 'jpg'] as const;

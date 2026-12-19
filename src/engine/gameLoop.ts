@@ -4,6 +4,9 @@ import {
   applyTokiFutureRewriteDraw,
   buildGoodShapeIishantenFromPool,
   buildGoodShapeRyanshantenFromPool,
+  buildKeiGoodShapeHandFromPool,
+  buildKomakiFortuneHandFromPool,
+  buildKomakiYakuhaiHandFromPool,
   buildKuroDoraHandFromPool,
   buildSakiTwoPairsHandFromPool,
   buildTenhouHandFromPool,
@@ -12,21 +15,27 @@ import {
   enforceHellIishantenDraw,
   enforceHellIishantenRinshan,
   evaluateRyuukaResonance,
+  getEffectiveCharacterId,
   getOpponentDangerKinds,
   isImmuneToOpponentAbilities,
   isTileDoraOrRed,
   isToukaWelcomeEligible,
+  pickMahoCopyTarget,
+  rollKomakiGod,
   shouldActivateStillWater,
   suppressOpponentDraw,
   swapDeepMountainTileToFront,
   swapEffectiveTileToFront,
   swapSafeTileToFront,
   swapWinningTileToFront,
+  tryKomakiYakuhaiDrawSwap,
   tryKuroDoraDrawSwap,
   trySakiKakanTileSwap,
   trySakiPairToTripletSwap,
+  type KomakiGodType,
   type SuperpowerCutIn,
 } from './abilities';
+import { CHARACTER_MAP } from './characters';
 import {
   calculateShanten,
   chooseAiDiscard,
@@ -46,7 +55,7 @@ import {
   sortTiles,
   type TileInstance,
 } from './tiles';
-import type { RoomRules, SeatedPlayer, SeatWind } from './types';
+import type { CharacterId, RoomRules, SeatedPlayer, SeatWind } from './types';
 
 export interface DiscardEntry {
   tile: TileInstance;
@@ -98,6 +107,18 @@ export interface PlayerRoundState {
   ryuukaResonanceActive: boolean;
   /** 清水谷龙华【羁绊共鸣】触发原因说明 */
   ryuukaResonanceReason: string;
+  /** 荒川憩【亚军之势】当前连击蓄势层数（0..3） */
+  keiMomentum: number;
+  /** 神代小莳【雾岛降神】本局降临神明（fortune/yakuhai/wargod/sleep） */
+  komakiGod: KomakiGodType | null;
+  /** 神代小莳本局是否由上局「安睡小憩」蓄力强化 */
+  komakiEmpowered: boolean;
+  /** 神代小莳【战神凭依】他人立直后激活的 5 巡不点炮护盾剩余巡数 */
+  komakiWarGodTurns: number;
+  /** 梦乃真帆【天赋临摹】本局复刻的角色 ID */
+  mahoCopiedCharId: CharacterId | null;
+  /** 梦乃真帆【天赋临摹】当前熟练度（首次 0.8，第 2 次起 1.0） */
+  mahoMastery: number;
 }
 
 export interface ChiOption {
@@ -197,6 +218,12 @@ export interface MatchState {
   stillWaterTriggered: boolean;
   /** 松实玄切出宝牌后【破碎的祝福】跨局剩余封印小局数（触发时设为 2，每新小局/连庄递减） */
   kuroSealNextRounds: number;
+  /** 荒川憩跨局【亚军之势】蓄势层数（按座位记录，0..3） */
+  keiMomentumBySeat: [number, number, number, number];
+  /** 神代小莳上局触发「安睡小憩」后，下局必降临强化大神 */
+  komakiEmpoweredNextRound: boolean;
+  /** 梦乃真帆本场已临摹过各角色的次数（达到 2 次即解锁 100% 熟练度） */
+  mahoCopiedCounts: Partial<Record<CharacterId, number>>;
   /** 庄家起手第 1 巡是否处于天和窗口 */
   isFirstDealerDraw: boolean;
   /** 第一巡尚未发生任何吃/碰/杠（用于判定两立直、地和与九种九牌） */
@@ -253,7 +280,8 @@ function shouldMihokoOpenRightEye(
   rules: RoomRules,
 ): boolean {
   if (!rules.enableSuperpowers) return false;
-  if (players[seatIndex]?.character.id !== 'mihoko') return false;
+  const target = players[seatIndex];
+  if (!target || getEffectiveCharacterId(target) !== 'mihoko') return false;
   if (liveWallLength <= 44) return true;
   for (let i = 0; i < 4; i++) {
     if (i === seatIndex) continue;
@@ -278,12 +306,12 @@ export function isShizunoInDeepMountain(
   return rules.enableSuperpowers && characterId === 'shizuno' && liveWallLength <= 28;
 }
 
-/** 园城寺怜主动技能【二巡先 · 改写未来】（每小局限用 1 次，下一次自己摸牌从前 6 枚锁定最优张） */
+/** 园城寺怜（含真帆临摹怜）主动技能【二巡先 · 改写未来】（每小局限用 1 次，下一次自己摸牌从前 6 枚锁定最优张） */
 export function activateTokiFutureRewrite(state: MatchState, seatIndex: number): MatchState {
   if (!state.rules.enableSuperpowers) return state;
   if (state.phase !== 'awaiting_discard' || state.currentTurn !== seatIndex) return state;
   const p = state.players[seatIndex];
-  if (p.character.id !== 'toki' || p.tokiRewriteUsed || state.liveWall.length < 2) {
+  if (getEffectiveCharacterId(p) !== 'toki' || p.tokiRewriteUsed || state.liveWall.length < 2) {
     return state;
   }
 
@@ -608,6 +636,12 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     tokiRewriteActive: false,
     ryuukaResonanceActive: false,
     ryuukaResonanceReason: '',
+    keiMomentum: 0,
+    komakiGod: null,
+    komakiEmpowered: false,
+    komakiWarGodTurns: 0,
+    mahoCopiedCharId: null,
+    mahoMastery: 1,
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
   return dealRound({
@@ -627,6 +661,9 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     stillWaterRemainingRounds: 0,
     stillWaterTriggered: false,
     kuroSealNextRounds: 0,
+    keiMomentumBySeat: [0, 0, 0, 0],
+    komakiEmpoweredNextRound: false,
+    mahoCopiedCounts: {},
     isFirstDealerDraw: true,
     uninterruptedFirstTurn: true,
     players: initialPlayers,
@@ -685,6 +722,43 @@ export function dealRound(base: MatchState): MatchState {
   const nextKuroSealNextRounds = Math.max(0, base.kuroSealNextRounds - 1);
   const openingDoraKinds = deadWall[4] ? [doraKindFromIndicator(deadWall[4].kind)] : [];
 
+  // 预分配每家本局的梦乃真帆【天赋临摹】与神代小莳【雾岛降神】状态
+  const nextMahoCopiedCounts: Partial<Record<CharacterId, number>> = {
+    ...base.mahoCopiedCounts,
+  };
+  let nextKomakiEmpoweredNextRound = base.komakiEmpoweredNextRound;
+
+  const seatMahoCopy: (CharacterId | null)[] = [null, null, null, null];
+  const seatMahoMastery: number[] = [1, 1, 1, 1];
+  const seatKomakiGod: (KomakiGodType | null)[] = [null, null, null, null];
+  const seatKomakiEmpowered: boolean[] = [false, false, false, false];
+  const seatEffIds: CharacterId[] = base.players.map((p) => p.character.id);
+
+  if (base.rules.enableSuperpowers) {
+    for (let i = 0; i < 4; i++) {
+      const p = base.players[i];
+      if (p.character.id === 'maho') {
+        const targetId = pickMahoCopyTarget(base.players, i);
+        const prevCount = nextMahoCopiedCounts[targetId] ?? 0;
+        nextMahoCopiedCounts[targetId] = prevCount + 1;
+        seatMahoCopy[i] = targetId;
+        seatMahoMastery[i] = prevCount >= 1 ? 1.0 : 0.8;
+        seatEffIds[i] = targetId;
+      }
+
+      if (seatEffIds[i] === 'komaki') {
+        const isRealKomaki = p.character.id === 'komaki';
+        const empowered = isRealKomaki ? base.komakiEmpoweredNextRound : false;
+        const god = rollKomakiGod(isRealKomaki ? empowered : true);
+        seatKomakiGod[i] = god;
+        seatKomakiEmpowered[i] = empowered;
+        if (isRealKomaki) {
+          nextKomakiEmpoweredNextRound = god === 'sleep';
+        }
+      }
+    }
+  }
+
   let openingCutIn: SuperpowerCutIn | null = null;
   let preDrawnForDealer: TileInstance | null = null;
 
@@ -694,8 +768,23 @@ export function dealRound(base: MatchState): MatchState {
   for (let offset = 0; offset < 4; offset++) {
     const seatIdx = (base.dealerIndex + offset) % 4;
     const p = base.players[seatIdx];
+    const effId = seatEffIds[seatIdx];
+    const mastery = seatMahoMastery[seatIdx];
 
     if (base.rules.enableSuperpowers) {
+      // 梦乃真帆【天赋临摹】开局播报当前临摹角色与熟练度
+      if (p.character.id === 'maho' && seatMahoCopy[seatIdx] && !openingCutIn) {
+        const copiedName = CHARACTER_MAP[seatMahoCopy[seatIdx]!].name;
+        const pct = Math.round(mastery * 100);
+        openingCutIn = makeCutIn(
+          p,
+          `天赋临摹 · ${copiedName}`,
+          pct >= 100
+            ? `「已经彻底学会【${copiedName}】的打法啦！（熟练度 100%）」`
+            : `「哇！真帆也试着临摹【${copiedName}】的打法吧！（熟练度 ${pct}%）」`,
+        );
+      }
+
       // 天江衣【海底领域 + 地狱一向听】：东 4 / 南 4（含连庄）自动发动，起手必定两向听好形
       if (haiteiDomainOwner === seatIdx) {
         const koromoHand = buildGoodShapeRyanshantenFromPool(pool);
@@ -710,11 +799,16 @@ export function dealRound(base: MatchState): MatchState {
         }
       }
 
-      // 片冈优希：东场起手必好形一向听，庄家 4% 概率天和（地狱一向听期间不直接起手天和）
-      if (p.character.id === 'yuuki' && base.roundWind === 'east') {
+      // 片冈优希（含真帆临摹）：东场起手必好形一向听，庄家 4% 概率天和（地狱一向听期间不直接起手天和）
+      if (effId === 'yuuki' && base.roundWind === 'east' && Math.random() < mastery) {
         const blockedByHell =
           haiteiDomainOwner !== null && seatIdx !== haiteiDomainOwner;
-        if (!blockedByHell && seatIdx === base.dealerIndex && Math.random() < 0.04) {
+        if (
+          p.character.id === 'yuuki' &&
+          !blockedByHell &&
+          seatIdx === base.dealerIndex &&
+          Math.random() < 0.04
+        ) {
           const tenhou = buildTenhouHandFromPool(pool);
           if (tenhou) {
             dealtHands[seatIdx] = tenhou.hand13;
@@ -733,8 +827,8 @@ export function dealRound(base: MatchState): MatchState {
         }
       }
 
-      // 宫永咲：开局起手必定带有至少两个对子，便于衔接【对子成面】与【岭上开花】
-      if (p.character.id === 'saki') {
+      // 宫永咲（含真帆临摹）：开局起手必定带有至少两个对子
+      if (effId === 'saki') {
         const sakiHand = buildSakiTwoPairsHandFromPool(pool);
         if (sakiHand) {
           dealtHands[seatIdx] = sakiHand;
@@ -752,8 +846,8 @@ export function dealRound(base: MatchState): MatchState {
         }
       }
 
-      // 松实玄【龙王之爱】：未处于封印状态时，起手从牌山优先吸取 2~3 张表宝牌 / 赤宝牌
-      if (p.character.id === 'kuro' && !kuroSealedThisRound) {
+      // 松实玄（含真帆临摹）【龙王之爱】：未处于封印状态时，起手从牌山优先吸取 2~3 张表宝牌 / 赤宝牌
+      if (effId === 'kuro' && (p.character.id !== 'kuro' || !kuroSealedThisRound)) {
         const kuroHand = buildKuroDoraHandFromPool(pool, openingDoraKinds);
         if (kuroHand) {
           dealtHands[seatIdx] = kuroHand;
@@ -765,6 +859,80 @@ export function dealRound(base: MatchState): MatchState {
             );
           }
           continue;
+        }
+      }
+
+      // 荒川憩（含真帆临摹）【亚军之势】：按蓄势层数（1~3 层）强化起手向听
+      if (effId === 'kei') {
+        const momentum =
+          p.character.id === 'maho'
+            ? mastery >= 1
+              ? 2
+              : 1
+            : base.keiMomentumBySeat[seatIdx];
+        let keiHand: TileInstance[] | null = null;
+        if (momentum >= 3) keiHand = buildGoodShapeIishantenFromPool(pool);
+        else if (momentum === 2) keiHand = buildGoodShapeRyanshantenFromPool(pool);
+        else if (momentum === 1) keiHand = buildKeiGoodShapeHandFromPool(pool);
+        if (keiHand) {
+          dealtHands[seatIdx] = keiHand;
+          if (!openingCutIn && momentum >= 2) {
+            openingCutIn = makeCutIn(
+              p,
+              `亚军之势 · ${momentum}层`,
+              '「节奏已经握在手里了——接下来，一口气拉开分差吧。」',
+            );
+          }
+          continue;
+        }
+      }
+
+      // 神代小莳（含真帆临摹）【雾岛降神】
+      if (effId === 'komaki') {
+        const god = seatKomakiGod[seatIdx];
+        const empowered = seatKomakiEmpowered[seatIdx];
+        if (god === 'fortune') {
+          const fortuneHand = buildKomakiFortuneHandFromPool(pool, openingDoraKinds, empowered);
+          if (fortuneHand) {
+            dealtHands[seatIdx] = fortuneHand;
+            if (!openingCutIn) {
+              openingCutIn = makeCutIn(
+                p,
+                empowered ? '雾岛降神 · 强化强运之神' : '雾岛降神 · 强运之神',
+                '「强运之神降临……这一局，宝牌与好形都会眷顾永水。」',
+              );
+            }
+            continue;
+          }
+        } else if (god === 'yakuhai') {
+          const yakuHand = buildKomakiYakuhaiHandFromPool(
+            pool,
+            getSeatWindFor(seatIdx, base.dealerIndex),
+            base.roundWind,
+          );
+          if (yakuHand) {
+            dealtHands[seatIdx] = yakuHand;
+            if (!openingCutIn) {
+              openingCutIn = makeCutIn(
+                p,
+                empowered ? '雾岛降神 · 强化役牌之神' : '雾岛降神 · 役牌之神',
+                '「役牌之神凭依……三元与风牌正在呼唤着我。」',
+              );
+            }
+            continue;
+          }
+        } else if (god === 'wargod' && !openingCutIn) {
+          openingCutIn = makeCutIn(
+            p,
+            empowered ? '雾岛降神 · 强化战神凭依' : '雾岛降神 · 战神凭依',
+            '「战神已临身——只要有人敢立直，5 巡之内绝不点炮！」',
+          );
+        } else if (god === 'sleep' && !openingCutIn) {
+          openingCutIn = makeCutIn(
+            p,
+            '安睡小憩',
+            '「呼噜……神明大人还没睡醒呢……（下局必降临强化大神）」',
+          );
         }
       }
     }
@@ -840,6 +1008,17 @@ export function dealRound(base: MatchState): MatchState {
       tokiRewriteActive: false,
       ryuukaResonanceActive: ryuukaRes.active,
       ryuukaResonanceReason: ryuukaRes.reason,
+      keiMomentum:
+        p.character.id === 'maho' && seatMahoCopy[idx] === 'kei'
+          ? seatMahoMastery[idx] >= 1
+            ? 2
+            : 1
+          : base.keiMomentumBySeat[idx],
+      komakiGod: seatKomakiGod[idx],
+      komakiEmpowered: seatKomakiEmpowered[idx],
+      komakiWarGodTurns: 0,
+      mahoCopiedCharId: seatMahoCopy[idx],
+      mahoMastery: seatMahoMastery[idx],
     };
   }) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
@@ -871,6 +1050,9 @@ export function dealRound(base: MatchState): MatchState {
     stillWaterRemainingRounds,
     stillWaterTriggered,
     kuroSealNextRounds: nextKuroSealNextRounds,
+    keiMomentumBySeat: base.keiMomentumBySeat,
+    komakiEmpoweredNextRound: nextKomakiEmpoweredNextRound,
+    mahoCopiedCounts: nextMahoCopiedCounts,
     isFirstDealerDraw: true,
     uninterruptedFirstTurn: true,
     players,
@@ -1070,21 +1252,29 @@ export function performDiscard(
   let nextMomokoStealthTurns = p.momokoStealthTurns;
   let nextKuroSealedThisRound = p.kuroSealedThisRound;
   let nextKuroSealNextRounds = state.kuroSealNextRounds;
+  const warGodSafeDiscard = state.rules.enableSuperpowers && p.komakiWarGodTurns > 0;
+  const nextKomakiWarGodTurns = Math.max(0, p.komakiWarGodTurns - 1);
   let nextCutIn = state.lastCutIn;
 
-  // 松实玄【破碎的祝福】：一旦切出当前表宝牌或赤宝牌，立刻封印【龙王之爱】持续本局 + 接下来 2 小局
+  const discarderEffId = getEffectiveCharacterId(p);
+
+  // 松实玄（含真帆临摹）【破碎的祝福】：一旦切出当前表宝牌或赤宝牌，立刻封印【龙王之爱】（真身封印本局+2小局，真帆仅本局停用）
   if (
     state.rules.enableSuperpowers &&
-    p.character.id === 'kuro' &&
+    discarderEffId === 'kuro' &&
     !p.kuroSealedThisRound &&
     isTileDoraOrRed(discardedTile, getActiveDoraKinds(state, false))
   ) {
     nextKuroSealedThisRound = true;
-    nextKuroSealNextRounds = 2;
+    if (p.character.id === 'kuro') {
+      nextKuroSealNextRounds = 2;
+    }
     nextCutIn = makeCutIn(
       p,
       '破碎的祝福',
-      '「对不起……宝牌离开了我……（龙王之爱封印 2 小局）」',
+      p.character.id === 'kuro'
+        ? '「对不起……宝牌离开了我……（龙王之爱封印 2 小局）」'
+        : '「啊呀！不小心把宝牌切掉了……临摹聚宝中断了！」',
     );
   }
 
@@ -1095,10 +1285,31 @@ export function performDiscard(
     nextIsDoubleRiichi = state.uninterruptedFirstTurn && p.discards.length === 0;
     nextIppatsu = true;
 
-    // 东横桃子【隐身立直】：立直后 3 巡静默诱导对手摸入桃子的和牌张
-    if (state.rules.enableSuperpowers && p.character.id === 'momoko') {
+    // 东横桃子（含真帆临摹）【隐身立直】：立直后 3 巡静默诱导对手摸入桃子的和牌张
+    if (state.rules.enableSuperpowers && discarderEffId === 'momoko') {
       nextMomokoStealthTurns = 3;
       nextCutIn = makeCutIn(p, '隐身立直', '「……那个，其实桃子立直了的说。」');
+    }
+
+    // 神代小莳【战神凭依】：他人宣告立直时立刻激活——快速进张且接下来 5 巡打出的牌绝不点炮！
+    if (state.rules.enableSuperpowers) {
+      for (let i = 0; i < 4; i++) {
+        if (i === seatIndex) continue;
+        const other = nextPlayers[i];
+        if (
+          getEffectiveCharacterId(other) === 'komaki' &&
+          other.komakiGod === 'wargod' &&
+          other.komakiWarGodTurns === 0
+        ) {
+          const turns = other.komakiEmpowered ? 6 : 5;
+          nextPlayers[i] = { ...other, komakiWarGodTurns: turns };
+          nextCutIn = makeCutIn(
+            other,
+            '战神凭依 · 破敌降临',
+            `「立直吗……战神护体，快速进张且接下来 ${turns} 巡绝不点炮！」`,
+          );
+        }
+      }
     }
 
     // 龙门渕透华【欢迎光临】：确定 4 番以上立直 -> 一发自摸概率大幅提升
@@ -1146,6 +1357,7 @@ export function performDiscard(
     toukaWelcomeActive: nextToukaWelcome,
     momokoStealthTurns: nextMomokoStealthTurns,
     kuroSealedThisRound: nextKuroSealedThisRound,
+    komakiWarGodTurns: nextKomakiWarGodTurns,
   };
 
   // 福路美穗子【右眼睁开】即时触发检测（对手刚立直或进入听牌时立刻睁眼，可及时看破桃子隐身！）
@@ -1163,8 +1375,7 @@ export function performDiscard(
     }
   }
 
-  const isMomokoDiscard =
-    state.rules.enableSuperpowers && nextPlayers[seatIndex].character.id === 'momoko';
+  const isMomokoDiscard = state.rules.enableSuperpowers && discarderEffId === 'momoko';
 
   const afterDiscard: MatchState = {
     ...state,
@@ -1199,9 +1410,21 @@ export function performDiscard(
 
     const canSeeMomoko =
       !isMomokoDiscard ||
-      canSeeThroughMomokoStealth(other.character.id, other.mihokoRightEyeOpen, afterDiscard.rules);
+      canSeeThroughMomokoStealth(
+        getEffectiveCharacterId(other),
+        other.mihokoRightEyeOpen,
+        afterDiscard.rules,
+      );
 
     let canRon = Boolean(evaluateRonFor(afterDiscard, otherIdx, discardedTile, false));
+    // 神代小莳【战神凭依】5 巡护盾：护盾巡内打出的牌绝不点炮（仅原村和绝对数字免疫不受限制）
+    if (
+      warGodSafeDiscard &&
+      canRon &&
+      !isImmuneToOpponentAbilities(getEffectiveCharacterId(other), afterDiscard.rules)
+    ) {
+      canRon = false;
+    }
     // 东横桃子【稀薄存在】：立直后对手（原村和与睁眼美穗子除外）无法荣和桃子的牌，且立直振听依然生效！
     if (!canSeeMomoko && other.isRiichi && canRon) {
       canRon = false;
@@ -1279,8 +1502,8 @@ function drawRinshanForSeat(state: MatchState, seatIndex: number): MatchState {
   const p = state.players[seatIndex];
   let nextCutIn = state.lastCutIn;
 
-  // 宫永咲【岭上开花】钩子（136 张严格交换守恒）
-  if (state.rules.enableSuperpowers && p.character.id === 'saki') {
+  // 宫永咲（含真帆临摹）【岭上开花】钩子（136 张严格交换守恒）
+  if (state.rules.enableSuperpowers && getEffectiveCharacterId(p) === 'saki') {
     const res = applySakiRinshanHook({
       hand: p.hand,
       melds: p.melds,
@@ -1391,12 +1614,14 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
   }
 
   if (state.rules.enableSuperpowers) {
+    const effId = getEffectiveCharacterId(p);
+    const mastery = p.character.id === 'maho' ? p.mahoMastery : 1.0;
     const waits = getTenpaiWaits(p.hand, p.melds);
     const tableHasKoromo = nextPlayers.some((pl) => pl.character.id === 'koromo');
     const reserveBottom =
       (state.haiteiDomainOwner !== null && state.haiteiDomainOwner !== nextSeatIndex) ||
-      (tableHasKoromo && p.character.id === 'shizuno');
-    const shizunoDeep = isShizunoInDeepMountain(p.character.id, nextWall.length, state.rules);
+      (tableHasKoromo && effId === 'shizuno');
+    const shizunoDeep = isShizunoInDeepMountain(effId, nextWall.length, state.rules);
 
     if (shizunoDeep && !p.shizunoDeepMountainAnnounced) {
       p.shizunoDeepMountainAnnounced = true;
@@ -1572,44 +1797,103 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
       }
     }
 
-    // Priority 3J：园城寺怜【二巡先 · 改写未来】主动技已激活 -> 从前方 6 枚锁定最优牌
-    if (!priorityHandled && p.character.id === 'toki' && p.tokiRewriteActive) {
+    // Priority 3J：园城寺怜（含真帆临摹）【二巡先 · 改写未来】主动技已激活 -> 从前方 6 枚锁定最优牌
+    if (!priorityHandled && effId === 'toki' && p.tokiRewriteActive) {
       p.tokiRewriteActive = false;
       if (applyTokiFutureRewriteDraw(p.hand, p.melds, nextWall, reserveBottom || tableHasKoromo)) {
         priorityHandled = true;
       }
     }
 
-    // Priority 3K：高鸭稳乃【深山夺牌】&【山道加速】（天江衣在场时严格不触碰最后 1 张海底牌）
-    if (!priorityHandled && p.character.id === 'shizuno') {
+    // Priority 3K：高鸭稳乃（含真帆临摹）【深山夺牌】&【山道加速】（天江衣在场时严格不触碰最后 1 张海底牌）
+    if (!priorityHandled && effId === 'shizuno') {
       if (shizunoDeep) {
-        const triggerProb = nextWall.length <= 24 ? (waits.length > 0 ? 0.58 : 0.68) : 0.48;
+        const triggerProb =
+          (nextWall.length <= 24 ? (waits.length > 0 ? 0.58 : 0.68) : 0.48) * mastery;
         if (Math.random() < triggerProb) {
           if (swapDeepMountainTileToFront(p.hand, p.melds, nextWall, tableHasKoromo)) {
             priorityHandled = true;
           }
         }
-      } else if (nextWall.length <= 40 && waits.length === 0 && Math.random() < 0.35) {
+      } else if (nextWall.length <= 40 && waits.length === 0 && Math.random() < 0.35 * mastery) {
         if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
           priorityHandled = true;
         }
       }
     }
 
-    // Priority 3L：清水谷龙华【王牌底力】&【羁绊共鸣】
-    if (!priorityHandled && p.character.id === 'ryuuka') {
+    // Priority 3L：清水谷龙华（含真帆临摹）【王牌底力】&【羁绊共鸣】
+    if (!priorityHandled && effId === 'ryuuka') {
       if (p.ryuukaResonanceActive) {
-        if (waits.length > 0 && Math.random() < 0.55) {
+        if (waits.length > 0 && Math.random() < 0.55 * mastery) {
           if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
-        } else if (waits.length === 0 && Math.random() < 0.45) {
+        } else if (waits.length === 0 && Math.random() < 0.45 * mastery) {
           if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
             priorityHandled = true;
           }
         }
       } else {
-        if (waits.length > 0 && Math.random() < 0.3) {
+        if (waits.length > 0 && Math.random() < 0.3 * mastery) {
           if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
-        } else if (waits.length === 0 && Math.random() < 0.28) {
+        } else if (waits.length === 0 && Math.random() < 0.28 * mastery) {
+          if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+            priorityHandled = true;
+          }
+        }
+      }
+    }
+
+    // Priority 3M：荒川憩（含真帆临摹）【亚军之势】&【不动心】
+    if (!priorityHandled && effId === 'kei') {
+      const anyOppRiichi = nextPlayers.some(
+        (other) => other.seatIndex !== nextSeatIndex && other.isRiichi,
+      );
+      const baseEffProb =
+        p.keiMomentum >= 3 ? 0.55 : p.keiMomentum === 2 ? 0.42 : p.keiMomentum === 1 ? 0.25 : 0;
+      const effProb = Math.min(0.85, (baseEffProb + (anyOppRiichi ? 0.25 : 0)) * mastery);
+      const winProb = Math.min(
+        0.75,
+        ((p.keiMomentum >= 3 ? 0.38 : 0) + (anyOppRiichi ? 0.25 : 0)) * mastery,
+      );
+      if (waits.length > 0 && winProb > 0 && Math.random() < winProb) {
+        if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
+      } else if (waits.length === 0 && effProb > 0 && Math.random() < effProb) {
+        if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+          priorityHandled = true;
+        }
+      }
+    }
+
+    // Priority 3N：神代小莳（含真帆临摹）【雾岛降神】各神明摸牌加持
+    if (!priorityHandled && effId === 'komaki' && p.komakiGod && p.komakiGod !== 'sleep') {
+      const emp = p.komakiEmpowered;
+      if (p.komakiGod === 'wargod' && p.komakiWarGodTurns > 0) {
+        if (waits.length > 0 && Math.random() < (emp ? 0.68 : 0.55) * mastery) {
+          if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
+        } else if (waits.length === 0 && Math.random() < (emp ? 0.78 : 0.65) * mastery) {
+          if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+            priorityHandled = true;
+          }
+        }
+      } else if (p.komakiGod === 'yakuhai') {
+        if (waits.length === 0 && Math.random() < (emp ? 0.7 : 0.55) * mastery) {
+          if (
+            tryKomakiYakuhaiDrawSwap(
+              p.hand,
+              p.melds,
+              nextWall,
+              p.seatWind,
+              state.roundWind,
+              reserveBottom,
+            )
+          ) {
+            priorityHandled = true;
+          }
+        }
+      } else if (p.komakiGod === 'fortune') {
+        if (waits.length > 0 && emp && Math.random() < 0.35 * mastery) {
+          if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
+        } else if (waits.length === 0 && Math.random() < (emp ? 0.55 : 0.32) * mastery) {
           if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
             priorityHandled = true;
           }
@@ -1622,7 +1906,7 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
     if (
       state.haiteiDomainOwner !== null &&
       state.haiteiDomainOwner !== nextSeatIndex &&
-      !isImmuneToOpponentAbilities(p.character.id, state.rules) &&
+      !isImmuneToOpponentAbilities(effId, state.rules) &&
       !shizunoDeep &&
       isPlayerMenzen(p)
     ) {
@@ -1925,9 +2209,15 @@ export function declareTsumo(state: MatchState, seatIndex: number): MatchState {
     points: pl.points + deltas[i],
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
+  const nextKeiMomentum = [...state.keiMomentumBySeat] as [number, number, number, number];
+  if (state.rules.enableSuperpowers && p.character.id === 'kei') {
+    nextKeiMomentum[seatIndex] = Math.min(3, nextKeiMomentum[seatIndex] + 1);
+  }
+
   return {
     ...state,
     players: nextPlayers,
+    keiMomentumBySeat: nextKeiMomentum,
     riichiSticks: 0,
     phase: 'round_over',
     pendingCallOffer: null,
@@ -2000,9 +2290,22 @@ function settleRonWinners(state: MatchState, rawWinnerIndices: number[]): MatchS
   const multiLabel =
     entries.length === 2 ? '一炮双响' : entries.length >= 3 ? '一炮三响' : primary.tierLabel;
 
+  const nextKeiMomentum = [...state.keiMomentumBySeat] as [number, number, number, number];
+  if (state.rules.enableSuperpowers) {
+    for (const entry of entries) {
+      if (state.players[entry.winnerIndex].character.id === 'kei') {
+        nextKeiMomentum[entry.winnerIndex] = Math.min(3, nextKeiMomentum[entry.winnerIndex] + 1);
+      }
+    }
+    if (state.players[offer.fromSeatIndex].character.id === 'kei') {
+      nextKeiMomentum[offer.fromSeatIndex] = Math.max(0, nextKeiMomentum[offer.fromSeatIndex] - 1);
+    }
+  }
+
   return {
     ...state,
     players: nextPlayers,
+    keiMomentumBySeat: nextKeiMomentum,
     riichiSticks: 0,
     phase: 'round_over',
     pendingCallOffer: null,
@@ -2229,10 +2532,10 @@ export function decideAiAction(state: MatchState): AiDecision {
     return { type: 'self_kan', seatIndex, optionId: kanOpts[0].id };
   }
 
-  // 2.5 园城寺怜 AI 在一向听或听牌时主动发动一次【二巡先 · 改写未来】
+  // 2.5 园城寺怜（含真帆临摹）AI 在一向听或听牌时主动发动一次【二巡先 · 改写未来】
   if (
     state.rules.enableSuperpowers &&
-    p.character.id === 'toki' &&
+    getEffectiveCharacterId(p) === 'toki' &&
     !p.tokiRewriteUsed &&
     state.liveWall.length >= 4 &&
     calculateShanten(p.hand, p.melds) <= 1

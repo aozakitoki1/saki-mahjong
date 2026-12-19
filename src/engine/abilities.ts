@@ -999,3 +999,160 @@ export function evaluateRyuukaResonance(params: {
   }
   return { active: false, reason: '' };
 }
+
+export type KomakiGodType = 'fortune' | 'yakuhai' | 'wargod' | 'sleep';
+
+export const KOMAKI_GOD_LABELS: Record<KomakiGodType, string> = {
+  fortune: '强运之神',
+  yakuhai: '役牌之神',
+  wargod: '战神凭依',
+  sleep: '安睡小憩',
+};
+
+/** 神代小莳【雾岛降神】开局随机抽神（若上局安睡蓄力，本局必降临三大强神之一且强化） */
+export function rollKomakiGod(forceEmpowered: boolean): KomakiGodType {
+  if (forceEmpowered) {
+    const gods: KomakiGodType[] = ['fortune', 'yakuhai', 'wargod'];
+    return gods[Math.floor(Math.random() * gods.length)];
+  }
+  const r = Math.random();
+  if (r < 0.3) return 'fortune';
+  if (r < 0.6) return 'yakuhai';
+  if (r < 0.85) return 'wargod';
+  return 'sleep';
+}
+
+/** 荒川憩 1 层【亚军之势】：起手偏良形（1 组顺子 + 2 组两面 + 1 对子 + 散张） */
+export function buildKeiGoodShapeHandFromPool(pool: TileInstance[]): TileInstance[] | null {
+  if (pool.length < 13) return null;
+  const picked: TileInstance[] = [];
+  const m1 = pullRandomMeldFromPool(pool);
+  if (m1) picked.push(...m1);
+  const r1 = pullRyanmenFromPool(pool);
+  if (r1) picked.push(...r1);
+  const r2 = pullRyanmenFromPool(pool);
+  if (r2) picked.push(...r2);
+  const pair = pullRandomPairFromPool(pool, true);
+  if (pair) picked.push(...pair);
+  while (picked.length < 13 && pool.length > 0) {
+    // 优先补充中张数牌，减少孤张字牌
+    const simpleIdx = pool.findIndex((t) => isSimple(t.kind));
+    picked.push(simpleIdx !== -1 ? pool.splice(simpleIdx, 1)[0] : pool.shift()!);
+  }
+  return picked;
+}
+
+/** 神代小莳【强运之神】：起手 1 向听 + 优先含 1~2 张宝牌/赤宝牌 */
+export function buildKomakiFortuneHandFromPool(
+  pool: TileInstance[],
+  activeDoraKinds: number[],
+  empowered: boolean,
+): TileInstance[] | null {
+  if (pool.length < 13) return null;
+  const targetDoras = empowered ? 2 : 1;
+  const hand = buildGoodShapeIishantenFromPool(pool);
+  if (!hand) return null;
+
+  let currentDoras = hand.filter((t) => isTileDoraOrRed(t, activeDoraKinds)).length;
+  for (let i = hand.length - 1; i >= 0 && currentDoras < targetDoras; i--) {
+    if (isTileDoraOrRed(hand[i], activeDoraKinds)) continue;
+    const doraIdx = pool.findIndex((t) => isTileDoraOrRed(t, activeDoraKinds));
+    if (doraIdx === -1) break;
+    const candidate = pool[doraIdx];
+    const tmp = [...hand];
+    tmp[i] = candidate;
+    if (calculateShanten(tmp, []) <= 1) {
+      pool[doraIdx] = hand[i];
+      hand[i] = candidate;
+      currentDoras++;
+    }
+  }
+  return hand;
+}
+
+/** 神代小莳【役牌之神】：起手大概率自带 2 组三元/风牌对子 + 顺子底牌 */
+export function buildKomakiYakuhaiHandFromPool(
+  pool: TileInstance[],
+  seatWind: SeatWind,
+  roundWind: 'east' | 'south' | 'west',
+): TileInstance[] | null {
+  if (pool.length < 13) return null;
+  const windKindMap: Record<SeatWind, number> = { east: 27, south: 28, west: 29, north: 30 };
+  const valuableHonors = Array.from(
+    new Set([31, 32, 33, windKindMap[seatWind], windKindMap[roundWind]]),
+  );
+  // 随机打乱役牌顺序
+  for (let i = valuableHonors.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [valuableHonors[i], valuableHonors[j]] = [valuableHonors[j], valuableHonors[i]];
+  }
+
+  const picked: TileInstance[] = [];
+  let pairsPulled = 0;
+  for (const k of valuableHonors) {
+    if (pairsPulled >= 2) break;
+    if (pool.filter((t) => t.kind === k).length >= 2) {
+      picked.push(pullKindFromPool(pool, k)!, pullKindFromPool(pool, k)!);
+      pairsPulled++;
+    }
+  }
+  const m1 = pullRandomMeldFromPool(pool);
+  if (m1) picked.push(...m1);
+  while (picked.length < 13 && pool.length > 0) {
+    picked.push(pool.shift()!);
+  }
+  return picked;
+}
+
+/** 神代小莳【役牌之神】摸牌加成：优先摸入手牌役牌对子的第 3 张成刻，或有效进张 */
+export function tryKomakiYakuhaiDrawSwap(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+  seatWind: SeatWind,
+  roundWind: 'east' | 'south' | 'west',
+  reserveBottom: boolean,
+): boolean {
+  if (liveWall.length <= 1) return false;
+  const windKindMap: Record<SeatWind, number> = { east: 27, south: 28, west: 29, north: 30 };
+  const valuableSet = new Set([31, 32, 33, windKindMap[seatWind], windKindMap[roundWind]]);
+  const counts = tilesToCounts(hand);
+  const targetHonorPairs = Array.from(valuableSet).filter((k) => counts[k] === 2);
+
+  const limit = reserveBottom && liveWall.length > 1 ? liveWall.length - 1 : liveWall.length;
+  if (targetHonorPairs.length > 0) {
+    for (let i = 0; i < limit; i++) {
+      if (targetHonorPairs.includes(liveWall[i].kind)) {
+        if (i !== 0) [liveWall[0], liveWall[i]] = [liveWall[i], liveWall[0]];
+        return true;
+      }
+    }
+  }
+  return swapEffectiveTileToFront(hand, melds, liveWall, reserveBottom);
+}
+
+/** 梦乃真帆【天赋临摹】：每局随机选取同桌其他对手之一作为临摹目标 */
+export function pickMahoCopyTarget(
+  players: readonly { seatIndex: number; character: { id: CharacterId } }[],
+  selfSeatIndex: number,
+): CharacterId {
+  const candidates = players
+    .filter((p) => p.seatIndex !== selfSeatIndex && p.character.id !== 'maho')
+    .map((p) => p.character.id);
+  if (candidates.length > 0) {
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+  const seniors: CharacterId[] = ['saki', 'nodoka', 'hisa', 'yuuki'];
+  return seniors[Math.floor(Math.random() * seniors.length)];
+}
+
+/** 获取角色当前实际发挥的超能力身份（梦乃真帆返回本局临摹到的角色 ID） */
+export function getEffectiveCharacterId(player: {
+  character: { id: CharacterId };
+  mahoCopiedCharId?: CharacterId | null;
+}): CharacterId {
+  if (player.character.id === 'maho' && player.mahoCopiedCharId) {
+    return player.mahoCopiedCharId;
+  }
+  return player.character.id;
+}

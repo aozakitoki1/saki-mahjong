@@ -17,12 +17,14 @@ import {
   analyzeNodokaDiscards,
   checkHisaBadWait,
   evaluateHandAura,
+  getEffectiveCharacterId,
   getOpponentDangerKinds,
   isImmuneToOpponentAbilities,
   isTileDoraOrRed,
+  KOMAKI_GOD_LABELS,
   type SuperpowerCutIn,
 } from '../../engine/abilities';
-import { SEAT_WIND_LABELS } from '../../engine/characters';
+import { CHARACTER_MAP, SEAT_WIND_LABELS } from '../../engine/characters';
 import {
   activateTokiFutureRewrite,
   advanceToNextRound,
@@ -595,11 +597,13 @@ export function MatchPreviewTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timedOutToken]);
 
-  /** 原村和【牌效导航】：轮到自家出牌时实时标注最高牌效切牌 */
+  const bottomEffCharId = getEffectiveCharacterId(bottomPlayer);
+
+  /** 原村和（含真帆临摹）【牌效导航】：轮到自家出牌时实时标注最高牌效切牌 */
   const nodokaAdvice = useMemo(() => {
     if (
       !rules.enableSuperpowers ||
-      bottomPlayer.character.id !== 'nodoka' ||
+      bottomEffCharId !== 'nodoka' ||
       !isHumanTurn ||
       bottomPlayer.isRiichi
     ) {
@@ -614,7 +618,7 @@ export function MatchPreviewTable({
     );
   }, [
     rules.enableSuperpowers,
-    bottomPlayer.character.id,
+    bottomEffCharId,
     bottomPlayer.hand,
     bottomPlayer.drawnTile,
     bottomPlayer.melds,
@@ -627,7 +631,7 @@ export function MatchPreviewTable({
   const mihokoDangerKinds = useMemo(() => {
     if (
       !rules.enableSuperpowers ||
-      bottomPlayer.character.id !== 'mihoko' ||
+      bottomEffCharId !== 'mihoko' ||
       !bottomPlayer.mihokoRightEyeOpen
     ) {
       return new Set<number>();
@@ -635,29 +639,29 @@ export function MatchPreviewTable({
     return getOpponentDangerKinds(match.players, humanIndex);
   }, [
     rules.enableSuperpowers,
-    bottomPlayer.character.id,
+    bottomEffCharId,
     bottomPlayer.mihokoRightEyeOpen,
     match.players,
     humanIndex,
   ]);
 
-  /** 园城寺怜【一巡先】危张预警（不含隐身东横桃子，保留美穗子右眼的专属看破定位） */
+  /** 园城寺怜（含真帆临摹）【一巡先】危张预警（不含隐身东横桃子，保留美穗子右眼的专属看破定位） */
   const tokiDangerKinds = useMemo(() => {
-    if (!rules.enableSuperpowers || bottomPlayer.character.id !== 'toki') {
+    if (!rules.enableSuperpowers || bottomEffCharId !== 'toki') {
       return new Set<number>();
     }
     const visibleOpps = match.players.filter(
-      (pl) => pl.seatIndex === humanIndex || pl.character.id !== 'momoko',
+      (pl) => pl.seatIndex === humanIndex || getEffectiveCharacterId(pl) !== 'momoko',
     );
     return getOpponentDangerKinds(visibleOpps, humanIndex);
-  }, [rules.enableSuperpowers, bottomPlayer.character.id, match.players, humanIndex]);
+  }, [rules.enableSuperpowers, bottomEffCharId, match.players, humanIndex]);
 
-  /** 园城寺怜【一巡先 / 二巡先】与觉醒清水谷龙华【羁绊共鸣】的下巡真实摸牌透视 */
+  /** 园城寺怜（含真帆临摹）【一巡先 / 二巡先】与觉醒清水谷龙华【羁绊共鸣】的下巡真实摸牌透视 */
   const futureSightInfo = useMemo(() => {
     if (!rules.enableSuperpowers) return null;
-    const isToki = bottomPlayer.character.id === 'toki';
+    const isToki = bottomEffCharId === 'toki';
     const isRyuukaBond =
-      bottomPlayer.character.id === 'ryuuka' && bottomPlayer.ryuukaResonanceActive;
+      bottomEffCharId === 'ryuuka' && bottomPlayer.ryuukaResonanceActive;
     if (!isToki && !isRyuukaBond) return null;
 
     const stepsUntilHuman =
@@ -673,7 +677,7 @@ export function MatchPreviewTable({
     const shizunoDisturbing = match.players.some(
       (pl) =>
         pl.seatIndex !== humanIndex &&
-        pl.character.id === 'shizuno' &&
+        getEffectiveCharacterId(pl) === 'shizuno' &&
         match.liveWall.length <= 28,
     );
     return {
@@ -684,7 +688,7 @@ export function MatchPreviewTable({
     };
   }, [
     rules.enableSuperpowers,
-    bottomPlayer.character.id,
+    bottomEffCharId,
     bottomPlayer.ryuukaResonanceActive,
     bottomPlayer.tokiRewriteActive,
     match.currentTurn,
@@ -694,7 +698,7 @@ export function MatchPreviewTable({
   ]);
 
   const kuroHandDoraCount = useMemo(() => {
-    if (!rules.enableSuperpowers || bottomPlayer.character.id !== 'kuro') return 0;
+    if (!rules.enableSuperpowers || bottomEffCharId !== 'kuro') return 0;
     const all = [
       ...bottomPlayer.hand,
       ...(bottomPlayer.drawnTile ? [bottomPlayer.drawnTile] : []),
@@ -703,7 +707,7 @@ export function MatchPreviewTable({
     return all.reduce((sum, t) => sum + (isTileDoraOrRed(t, activeDoraKinds) ? 1 : 0), 0);
   }, [
     rules.enableSuperpowers,
-    bottomPlayer.character.id,
+    bottomEffCharId,
     bottomPlayer.hand,
     bottomPlayer.drawnTile,
     bottomPlayer.melds,
@@ -715,7 +719,8 @@ export function MatchPreviewTable({
       !rules.enableSuperpowers ||
       match.haiteiDomainOwner === null ||
       match.haiteiDomainOwner === humanIndex ||
-      isImmuneToOpponentAbilities(bottomPlayer.character.id, rules)
+      isImmuneToOpponentAbilities(bottomEffCharId, rules) ||
+      (bottomEffCharId === 'shizuno' && match.liveWall.length <= 28)
     ) {
       return false;
     }
@@ -725,15 +730,16 @@ export function MatchPreviewTable({
   }, [
     rules,
     match.haiteiDomainOwner,
+    match.liveWall.length,
     humanIndex,
-    bottomPlayer.character.id,
+    bottomEffCharId,
     bottomPlayer.melds,
     bottomPlayer.hand,
   ]);
   const hisaBadWaitInfo = useMemo(() => {
     if (
       !rules.enableSuperpowers ||
-      bottomPlayer.character.id !== 'hisa' ||
+      bottomEffCharId !== 'hisa' ||
       humanTenpaiWaits.length === 0
     ) {
       return null;
@@ -746,7 +752,7 @@ export function MatchPreviewTable({
     return res.isBadWait ? res : null;
   }, [
     rules.enableSuperpowers,
-    bottomPlayer.character.id,
+    bottomEffCharId,
     bottomPlayer.hand,
     bottomPlayer.melds,
     humanTenpaiWaits.length,
@@ -961,10 +967,10 @@ export function MatchPreviewTable({
     const shout =
       activeBanner && activeBanner.seatIndex === player.seatIndex ? activeBanner.text : null;
 
-    // 天江衣【手牌感应】：玩家选择天江衣时，可感知其他三家手牌气场（大牌 / 小牌）
+    // 天江衣（含真帆临摹）【手牌感应】：玩家选择天江衣或临摹到天江衣时，可感知其他三家手牌气场
     const aura =
       rules.enableSuperpowers &&
-      bottomPlayer.character.id === 'koromo' &&
+      bottomEffCharId === 'koromo' &&
       !player.isHuman
         ? evaluateHandAura({
             hand: player.hand,
@@ -1646,6 +1652,41 @@ export function MatchPreviewTable({
                 )}
                 {!hoveredStats &&
                   rules.enableSuperpowers &&
+                  bottomPlayer.character.id === 'maho' &&
+                  bottomPlayer.mahoCopiedCharId && (
+                    <span className="th-hint-pill is-ability">
+                      临摹【{CHARACTER_MAP[bottomPlayer.mahoCopiedCharId].name}】·{' '}
+                      {Math.round(bottomPlayer.mahoMastery * 100)}%熟练
+                    </span>
+                  )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomEffCharId === 'kei' && (
+                    <span className="th-hint-pill is-ability">
+                      亚军之势 {bottomPlayer.keiMomentum}/3 层
+                      {match.players.some((pl) => pl.seatIndex !== humanIndex && pl.isRiichi)
+                        ? ' · 不动心对攻+25%'
+                        : ''}
+                    </span>
+                  )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
+                  bottomEffCharId === 'komaki' &&
+                  bottomPlayer.komakiGod && (
+                    <span
+                      className={`th-hint-pill ${
+                        bottomPlayer.komakiWarGodTurns > 0 ? 'is-tenpai' : 'is-ability'
+                      }`}
+                    >
+                      {bottomPlayer.komakiWarGodTurns > 0
+                        ? `战神护体 · 余 ${bottomPlayer.komakiWarGodTurns} 巡绝不点炮且快速进张`
+                        : `雾岛降神：${bottomPlayer.komakiEmpowered ? '强化' : ''}${
+                            KOMAKI_GOD_LABELS[bottomPlayer.komakiGod]
+                          }`}
+                    </span>
+                  )}
+                {!hoveredStats &&
+                  rules.enableSuperpowers &&
                   bottomPlayer.character.id === 'ryuuka' &&
                   !bottomPlayer.ryuukaResonanceActive && (
                     <span className="th-hint-pill is-ability">
@@ -1695,7 +1736,7 @@ export function MatchPreviewTable({
                 {isHumanTurn &&
                   !riichiSelecting &&
                   rules.enableSuperpowers &&
-                  bottomPlayer.character.id === 'toki' &&
+                  bottomEffCharId === 'toki' &&
                   !bottomPlayer.tokiRewriteUsed &&
                   match.liveWall.length >= 2 && (
                     <button
@@ -1864,7 +1905,7 @@ export function MatchPreviewTable({
                   const isTokiDanger = tokiDangerKinds.has(tile.kind);
                   const isKuroKeepDora =
                     rules.enableSuperpowers &&
-                    bottomPlayer.character.id === 'kuro' &&
+                    bottomEffCharId === 'kuro' &&
                     !bottomPlayer.kuroSealedThisRound &&
                     isTileDoraOrRed(tile, activeDoraKinds);
                   const isArmed = doubleClickDiscard && armedTileId === tile.id;
@@ -1953,7 +1994,7 @@ export function MatchPreviewTable({
                       {!mihokoDangerKinds.has(bottomPlayer.drawnTile.kind) &&
                         !tokiDangerKinds.has(bottomPlayer.drawnTile.kind) &&
                         rules.enableSuperpowers &&
-                        bottomPlayer.character.id === 'kuro' &&
+                        bottomEffCharId === 'kuro' &&
                         !bottomPlayer.kuroSealedThisRound &&
                         isTileDoraOrRed(bottomPlayer.drawnTile, activeDoraKinds) && (
                           <span className="th-dora-keep-tag" title="切出将触发【破碎的祝福】封印 2 小局">
@@ -2313,6 +2354,28 @@ export function MatchPreviewTable({
                   target.ryuukaResonanceActive
                     ? `羁绊共鸣已觉醒（${target.ryuukaResonanceReason}）· 共享一巡先透视`
                     : '羁绊共鸣：后半程 / 落后≥6000点 / 同桌园城寺怜自动觉醒',
+                );
+              } else if (cid === 'kei') {
+                liveStatuses.push(`亚军之势：当前 ${target.keiMomentum}/3 层（和牌+1，放铳-1）`);
+                liveStatuses.push(
+                  match.players.some((pl) => pl.seatIndex !== target.seatIndex && pl.isRiichi)
+                    ? '不动心：生效中（对手立直，进张与自摸 +25%）'
+                    : '不动心：对手宣告立直时自动触发抗压对攻加成',
+                );
+              } else if (cid === 'komaki') {
+                liveStatuses.push(
+                  target.komakiGod
+                    ? `当前降神：${target.komakiEmpowered ? '强化' : ''}${KOMAKI_GOD_LABELS[target.komakiGod]}`
+                    : '雾岛降神：每局开局随机降临',
+                );
+                if (target.komakiWarGodTurns > 0) {
+                  liveStatuses.push(`战神凭依护盾：余 ${target.komakiWarGodTurns} 巡绝不点炮 + 快速进张`);
+                }
+              } else if (cid === 'maho') {
+                liveStatuses.push(
+                  target.mahoCopiedCharId
+                    ? `本局临摹对象：【${CHARACTER_MAP[target.mahoCopiedCharId].name}】（熟练度 ${Math.round(target.mahoMastery * 100)}%）`
+                    : '天赋临摹：每局随机复刻同桌 1 位对手核心能力',
                 );
               }
             }
