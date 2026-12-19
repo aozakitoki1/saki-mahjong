@@ -21,8 +21,10 @@ import { SEAT_WIND_LABELS } from '../../engine/characters';
 import {
   advanceToNextRound,
   calculateFinalStandings,
+  canDeclareKyuushuKyuuhai,
   createNewMatch,
   decideAiAction,
+  declareKyuushuKyuuhai,
   declareRon,
   declareTsumo,
   evaluateTsumoFor,
@@ -343,6 +345,10 @@ export function MatchPreviewTable({
     [match, humanIndex, isHumanTurn],
   );
   const humanCanRiichi = isHumanTurn && riichiDiscardableIds.length > 0;
+  const humanCanKyuushu = useMemo(
+    () => (isHumanTurn ? canDeclareKyuushuKyuuhai(match, humanIndex) : false),
+    [match, humanIndex, isHumanTurn],
+  );
 
   const humanCallOption = useMemo(() => {
     if (match.phase !== 'awaiting_call' || !match.pendingCallOffer) return null;
@@ -815,7 +821,11 @@ export function MatchPreviewTable({
           <span>{SEAT_WIND_LABELS[player.seatWind]}</span>
           <small>{seatTag}</small>
         </div>
-        {player.isRiichi && <div className="ba-slot-riichi-tag">立直</div>}
+        {player.isRiichi && (
+          <div className="ba-slot-riichi-tag">
+            {player.isDoubleRiichi ? '双立直' : '立直'}
+          </div>
+        )}
         {aura && aura.level !== 'none' && (
           <div className={`ba-aura-badge aura-${aura.level}`} title={`预估约 ${aura.estimatedHan} 番`}>
             {aura.label}
@@ -1419,6 +1429,16 @@ export function MatchPreviewTable({
                     </button>
                   ))}
 
+                {humanCanKyuushu && !riichiSelecting && (
+                  <button
+                    type="button"
+                    className="th-call-btn is-skip"
+                    title="第一巡无鸣牌且手牌含 9 种以上幺九字牌，可宣告途中流局"
+                    onClick={() => setMatch((prev) => declareKyuushuKyuuhai(prev, humanIndex))}
+                  >
+                    九种九牌
+                  </button>
+                )}
                 {humanCanRiichi && !riichiSelecting && (
                   <button
                     type="button"
@@ -1669,13 +1689,24 @@ export function MatchPreviewTable({
                   <span className="th-result-type">
                     {match.lastResult.abortiveReason
                       ? '途中流局'
-                      : match.lastResult.type === 'tsumo'
-                        ? '自摸'
-                        : match.lastResult.type === 'ron'
-                          ? '荣和'
-                          : '荒牌流局'}
+                      : match.lastResult.multiRonEntries &&
+                          match.lastResult.multiRonEntries.length > 1
+                        ? match.lastResult.tierLabel
+                        : match.lastResult.type === 'tsumo'
+                          ? '自摸'
+                          : match.lastResult.type === 'ron'
+                            ? '荣和'
+                            : '荒牌流局'}
                   </span>
-                  {match.lastResult.winnerIndex !== null ? (
+                  {match.lastResult.multiRonEntries &&
+                  match.lastResult.multiRonEntries.length > 1 ? (
+                    <h3>
+                      {match.lastResult.multiRonEntries
+                        .map((e) => match.players[e.winnerIndex].character.name)
+                        .join(' · ')}{' '}
+                      同时荣和
+                    </h3>
+                  ) : match.lastResult.winnerIndex !== null ? (
                     <h3>
                       {match.players[match.lastResult.winnerIndex].character.name} 和牌 ·{' '}
                       {match.lastResult.tierLabel}
@@ -1714,69 +1745,123 @@ export function MatchPreviewTable({
                   )}
                 </div>
 
-                {match.lastResult.winTile && (
-                  <div className="th-result-hand">
-                    {match.lastResult.winningHand.map((t) => (
-                      <MahjongTile key={t.id} code={t.code} size="sm" pose="flat" />
-                    ))}
-                    <div className="th-result-win-gap">
-                      <MahjongTile code={match.lastResult.winTile.code} size="sm" pose="flat" />
-                    </div>
-                    {match.lastResult.winningMelds.length > 0 && (
-                      <div className="th-result-melds">
-                        {match.lastResult.winningMelds.map((m) => (
-                          <MeldGroupView key={m.id} meld={m} size="xs" />
+                {match.lastResult.multiRonEntries &&
+                match.lastResult.multiRonEntries.length > 1 &&
+                match.lastResult.winTile ? (
+                  <div className="th-multiron-list">
+                    {match.lastResult.multiRonEntries.map((entry) => {
+                      const wp = match.players[entry.winnerIndex];
+                      return (
+                        <div key={entry.winnerIndex} className="th-multiron-card">
+                          <div className="th-multiron-head">
+                            <strong>
+                              {SEAT_WIND_LABELS[wp.seatWind]} · {wp.character.name}
+                            </strong>
+                            <span>
+                              {entry.tierLabel} · {entry.baseWinPoints.toLocaleString()} 点
+                            </span>
+                          </div>
+                          <div className="th-tenpai-reveal-tiles">
+                            {entry.winningHand.map((t) => (
+                              <MahjongTile key={t.id} code={t.code} size="xs" pose="flat" />
+                            ))}
+                            <div className="th-result-win-gap">
+                              <MahjongTile
+                                code={match.lastResult!.winTile!.code}
+                                size="xs"
+                                pose="flat"
+                              />
+                            </div>
+                            {entry.winningMelds.length > 0 && (
+                              <div className="th-result-melds">
+                                {entry.winningMelds.map((m) => (
+                                  <MeldGroupView key={m.id} meld={m} size="xs" />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <div className="th-multiron-yaku">
+                            {entry.yaku.map((y, idx) => (
+                              <span key={`${y.name}-${idx}`}>
+                                {y.name} {y.han}番
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <>
+                    {match.lastResult.winTile && (
+                      <div className="th-result-hand">
+                        {match.lastResult.winningHand.map((t) => (
+                          <MahjongTile key={t.id} code={t.code} size="sm" pose="flat" />
                         ))}
+                        <div className="th-result-win-gap">
+                          <MahjongTile
+                            code={match.lastResult.winTile.code}
+                            size="sm"
+                            pose="flat"
+                          />
+                        </div>
+                        {match.lastResult.winningMelds.length > 0 && (
+                          <div className="th-result-melds">
+                            {match.lastResult.winningMelds.map((m) => (
+                              <MeldGroupView key={m.id} meld={m} size="xs" />
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
-                  </div>
-                )}
 
-                {match.lastResult.type === 'draw' &&
-                  match.lastResult.tenpaiHands &&
-                  match.lastResult.tenpaiHands.length > 0 && (
-                    <div className="th-tenpai-reveals">
-                      {match.lastResult.tenpaiHands.map((th) => {
-                        const tp = match.players[th.seatIndex];
-                        return (
-                          <div key={th.seatIndex} className="th-tenpai-reveal-row">
-                            <div className="th-tenpai-reveal-meta">
-                              <strong>
-                                {SEAT_WIND_LABELS[tp.seatWind]} · {tp.character.name}
-                              </strong>
-                              <span>听：{th.waits.map(kindToLabel).join(' · ')}</span>
-                            </div>
-                            <div className="th-tenpai-reveal-tiles">
-                              {th.hand.map((t) => (
-                                <MahjongTile key={t.id} code={t.code} size="xs" pose="flat" />
-                              ))}
-                              {th.melds.length > 0 && (
-                                <div className="th-result-melds">
-                                  {th.melds.map((m) => (
-                                    <MeldGroupView key={m.id} meld={m} size="xs" />
-                                  ))}
+                    {match.lastResult.type === 'draw' &&
+                      match.lastResult.tenpaiHands &&
+                      match.lastResult.tenpaiHands.length > 0 && (
+                        <div className="th-tenpai-reveals">
+                          {match.lastResult.tenpaiHands.map((th) => {
+                            const tp = match.players[th.seatIndex];
+                            return (
+                              <div key={th.seatIndex} className="th-tenpai-reveal-row">
+                                <div className="th-tenpai-reveal-meta">
+                                  <strong>
+                                    {SEAT_WIND_LABELS[tp.seatWind]} · {tp.character.name}
+                                  </strong>
+                                  <span>听：{th.waits.map(kindToLabel).join(' · ')}</span>
                                 </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                                <div className="th-tenpai-reveal-tiles">
+                                  {th.hand.map((t) => (
+                                    <MahjongTile key={t.id} code={t.code} size="xs" pose="flat" />
+                                  ))}
+                                  {th.melds.length > 0 && (
+                                    <div className="th-result-melds">
+                                      {th.melds.map((m) => (
+                                        <MeldGroupView key={m.id} meld={m} size="xs" />
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
 
-                {match.lastResult.yaku.length > 0 && (
-                  <div className="th-yaku-grid">
-                    {match.lastResult.yaku.map((y, idx) => (
-                      <div key={`${y.name}-${idx}`} className="th-yaku-row">
-                        <span>{y.name}</span>
-                        <strong>{y.han} 番</strong>
+                    {match.lastResult.yaku.length > 0 && (
+                      <div className="th-yaku-grid">
+                        {match.lastResult.yaku.map((y, idx) => (
+                          <div key={`${y.name}-${idx}`} className="th-yaku-row">
+                            <span>{y.name}</span>
+                            <strong>{y.han} 番</strong>
+                          </div>
+                        ))}
+                        <div className="th-yaku-total">
+                          <span>{match.lastResult.tierLabel}</span>
+                          <strong>{match.lastResult.baseWinPoints.toLocaleString()} 点</strong>
+                        </div>
                       </div>
-                    ))}
-                    <div className="th-yaku-total">
-                      <span>{match.lastResult.tierLabel}</span>
-                      <strong>{match.lastResult.baseWinPoints.toLocaleString()} 点</strong>
-                    </div>
-                  </div>
+                    )}
+                  </>
                 )}
 
                 <div className="th-deltas-grid">

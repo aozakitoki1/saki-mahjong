@@ -14,6 +14,128 @@ export interface OpenMeld {
 }
 
 const KOKUSHI_KINDS = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33];
+const GREEN_KINDS = new Set<number>([19, 20, 21, 23, 25, 32]);
+
+function isPureTerminal(kind: number): boolean {
+  return kind < 27 && (kind % 9 === 0 || kind % 9 === 8);
+}
+
+/** 判定是否为九莲宝灯（门清无副露、单花色数牌满足 1112345678999 + 同花色任意 1 张） */
+function checkChuurenPoutou(
+  counts: number[],
+  winKind: number,
+  meldsCount: number,
+): 'none' | 'normal' | 'pure' {
+  if (meldsCount > 0 || winKind >= 27) return 'none';
+  const suit = Math.floor(winKind / 9);
+  const base = suit * 9;
+  // 必须全部牌属于同一数牌花色
+  for (let k = 0; k < 34; k++) {
+    if (counts[k] > 0 && (k >= 27 || Math.floor(k / 9) !== suit)) return 'none';
+  }
+  const req = [3, 1, 1, 1, 1, 1, 1, 1, 3];
+  for (let i = 0; i < 9; i++) {
+    if (counts[base + i] < req[i]) return 'none';
+  }
+  // 若去掉和牌张后恰好等于 1112345678999，则为纯正九莲宝灯（九面听，双倍役满）
+  const pure = req.every((r, i) => counts[base + i] - (base + i === winKind ? 1 : 0) === r);
+  return pure ? 'pure' : 'normal';
+}
+
+function roundUp10(n: number): number {
+  return Math.ceil(n / 10) * 10;
+}
+
+/** 精准计算标准四面子一雀头手牌的最高合法符数 */
+function computeStandardFu(params: {
+  d: HandDecomposition;
+  winKind: number;
+  isTsumo: boolean;
+  isMenzen: boolean;
+  isPinfu: boolean;
+  seatWindKind: number;
+  roundWindKind: number;
+}): number {
+  const { d, winKind, isTsumo, isMenzen, isPinfu, seatWindKind, roundWindKind } = params;
+  if (isPinfu) {
+    return isTsumo ? 20 : 30;
+  }
+
+  let pairFu = 0;
+  if (d.pairKind >= 31) pairFu += 2;
+  if (d.pairKind === seatWindKind) pairFu += 2;
+  if (d.pairKind === roundWindKind) pairFu += 2;
+
+  const baseFu = 20 + (isMenzen && !isTsumo ? 10 : 0) + (isTsumo ? 2 : 0) + pairFu;
+
+  // 枚举和牌张可能落入的每个槽位（雀头单骑 / 顺子 / 刻子），取合法解释中的最大符数
+  const candidateFus: number[] = [];
+
+  const calcMeldFu = (ronOpenIdx: number): number => {
+    let sum = 0;
+    d.melds.forEach((m, idx) => {
+      if (m.type !== 'koutsu') return;
+      const yaochu = isTerminalOrHonor(m.kind);
+      const treatedClosed = m.isClosed && idx !== ronOpenIdx;
+      if (m.isKan) {
+        sum += treatedClosed ? (yaochu ? 32 : 16) : yaochu ? 16 : 8;
+      } else {
+        sum += treatedClosed ? (yaochu ? 8 : 4) : yaochu ? 4 : 2;
+      }
+    });
+    return sum;
+  };
+
+  // 1. 单骑听牌（和牌张构成雀头）
+  if (d.pairKind === winKind) {
+    candidateFus.push(baseFu + calcMeldFu(-1) + 2);
+  }
+
+  // 2. 和牌张落入某个暗顺子
+  d.melds.forEach((m) => {
+    if (m.type !== 'shuntsu' || !m.isClosed) return;
+    if (winKind < m.kind || winKind > m.kind + 2) return;
+    const num = m.kind % 9;
+    const isKanchan = winKind === m.kind + 1;
+    const isPenchan =
+      (num === 0 && winKind === m.kind + 2) || (num === 6 && winKind === m.kind);
+    const waitFu = isKanchan || isPenchan ? 2 : 0;
+    candidateFus.push(baseFu + calcMeldFu(-1) + waitFu);
+  });
+
+  // 3. 和牌张落入某个暗刻（非杠）
+  d.melds.forEach((m, idx) => {
+    if (m.type !== 'koutsu' || !m.isClosed || m.isKan) return;
+    if (m.kind !== winKind) return;
+    candidateFus.push(baseFu + calcMeldFu(isTsumo ? -1 : idx));
+  });
+
+  const bestRaw = candidateFus.length > 0 ? Math.max(...candidateFus) : baseFu + calcMeldFu(-1);
+  // 副露平和形（除底符 20 外无任何加符）依日麻标准强制进为 30 符
+  if (!isMenzen && bestRaw === 20) return 30;
+  return roundUp10(bestRaw);
+}
+
+function buildYakumanLabel(multiplier: number): string {
+  if (multiplier <= 1) return '役满';
+  if (multiplier === 2) return '双倍役满';
+  if (multiplier === 3) return '三倍役满';
+  if (multiplier === 4) return '四倍役满';
+  return `${multiplier}倍役满`;
+}
+
+function calcBasePointsForRegular(han: number, fu: number): { basePoints: number; tierLabel: string } {
+  if (han >= 13) return { basePoints: 8000, tierLabel: '累计役满' };
+  if (han >= 11) return { basePoints: 6000, tierLabel: '三倍满' };
+  if (han >= 8) return { basePoints: 4000, tierLabel: '倍满' };
+  if (han >= 6) return { basePoints: 3000, tierLabel: '跳满' };
+  if (han >= 5 || (han === 4 && fu >= 40) || (han === 3 && fu >= 70)) {
+    return { basePoints: 2000, tierLabel: '满贯' };
+  }
+  const raw = fu * Math.pow(2, han + 2);
+  if (raw >= 2000) return { basePoints: 2000, tierLabel: '满贯' };
+  return { basePoints: raw, tierLabel: `${han} 番 ${fu} 符` };
+}
 
 export function tilesToCounts(tiles: TileInstance[]): number[] {
   const counts = new Array<number>(34).fill(0);
@@ -519,11 +641,13 @@ export function evaluateHandWin(params: {
   winTile: TileInstance;
   isTsumo: boolean;
   isRiichi: boolean;
+  isDoubleRiichi?: boolean;
   isIppatsu: boolean;
   isLastTile: boolean;
   isRinshan: boolean;
   isChankan: boolean;
   isTenhou?: boolean;
+  isChihou?: boolean;
   openTanyao: boolean;
   isDealer: boolean;
   seatWind: SeatWind;
@@ -536,11 +660,13 @@ export function evaluateHandWin(params: {
     winTile,
     isTsumo,
     isRiichi,
+    isDoubleRiichi,
     isIppatsu,
     isLastTile,
     isRinshan,
     isChankan,
     isTenhou,
+    isChihou,
     openTanyao,
     isDealer,
     seatWind,
@@ -565,33 +691,84 @@ export function evaluateHandWin(params: {
   const isMenzen = melds.every((m) => !m.isOpen);
   const allTiles = [...concealedTiles, ...melds.flatMap((m) => m.tiles)];
 
-  // 天和（庄家起手配牌直接和牌 -> 役满 48000 点）
-  if (isTenhou && isDealer && isTsumo && melds.length === 0) {
+  const makeFinalEvaluation = (
+    yaku: YakuEntry[],
+    totalHan: number,
+    isYakuman: boolean,
+    basePoints: number,
+    tierLabel: string,
+  ): WinEvaluation => {
+    let totalPoints = 0;
+    let dealerPay = 0;
+    let nonDealerPay = 0;
+    if (isTsumo) {
+      if (isDealer) {
+        nonDealerPay = roundUp100(basePoints * 2);
+        dealerPay = nonDealerPay;
+        totalPoints = nonDealerPay * 3;
+      } else {
+        dealerPay = roundUp100(basePoints * 2);
+        nonDealerPay = roundUp100(basePoints);
+        totalPoints = dealerPay + nonDealerPay * 2;
+      }
+    } else {
+      totalPoints = roundUp100(basePoints * (isDealer ? 6 : 4));
+    }
     return {
       valid: true,
-      yaku: [{ name: '天和', han: 13 }],
-      totalHan: 13,
-      isYakuman: true,
-      tierLabel: '役满',
-      totalPoints: 48000,
-      dealerPay: 16000,
-      nonDealerPay: 16000,
+      yaku,
+      totalHan,
+      isYakuman,
+      tierLabel,
+      totalPoints,
+      dealerPay,
+      nonDealerPay,
     };
+  };
+
+  // === 1. 全局役满（不依赖四面子拆解的部分） ===
+  const globalYakumans: { name: string; mult: number }[] = [];
+  if (isTenhou && isDealer && isTsumo && melds.length === 0) {
+    globalYakumans.push({ name: '天和', mult: 1 });
+  }
+  if (isChihou && !isDealer && isTsumo && melds.length === 0) {
+    globalYakumans.push({ name: '地和', mult: 1 });
   }
 
-  // 国士无双（仅门前清无副露）
+  // 国士无双 / 国士无双十三面（仅门前清无副露）
   if (melds.length === 0 && isKokushiWin(counts)) {
-    const totalPoints = isDealer ? 48000 : 32000;
-    return {
-      valid: true,
-      yaku: [{ name: '国士无双', han: 13 }],
-      totalHan: 13,
-      isYakuman: true,
-      tierLabel: '役满',
-      totalPoints,
-      dealerPay: 16000,
-      nonDealerPay: isDealer ? 16000 : 8000,
-    };
+    const isThirteenWait = counts[winTile.kind] === 2;
+    const list = [
+      ...globalYakumans,
+      isThirteenWait
+        ? { name: '国士无双十三面', mult: 2 }
+        : { name: '国士无双', mult: 1 },
+    ];
+    const mult = list.reduce((s, item) => s + item.mult, 0);
+    return makeFinalEvaluation(
+      list.map((item) => ({ name: item.name, han: item.mult * 13 })),
+      mult * 13,
+      true,
+      8000 * mult,
+      buildYakumanLabel(mult),
+    );
+  }
+
+  // 牌型级全局役满：字一色 / 绿一色 / 清老头 / 九莲宝灯
+  if (allTiles.every((t) => t.kind >= 27)) {
+    globalYakumans.push({ name: '字一色', mult: 1 });
+  }
+  if (allTiles.every((t) => GREEN_KINDS.has(t.kind))) {
+    globalYakumans.push({ name: '绿一色', mult: 1 });
+  }
+  if (allTiles.every((t) => isPureTerminal(t.kind))) {
+    globalYakumans.push({ name: '清老头', mult: 1 });
+  }
+  const chuuren = checkChuurenPoutou(counts, winTile.kind, melds.length);
+  if (chuuren === 'pure') {
+    globalYakumans.push({ name: '纯正九莲宝灯', mult: 2 });
+  } else if (chuuren === 'normal') {
+    globalYakumans.push({ name: '九莲宝灯', mult: 1 });
   }
 
   const windKindMap: Record<SeatWind, number> = {
@@ -603,8 +780,69 @@ export function evaluateHandWin(params: {
   const seatWindKind = windKindMap[seatWind];
   const roundWindKind = windKindMap[roundWind];
 
+  const openGroups = melds.map(openMeldToGroup);
+  const kanCount = openGroups.filter((g) => g.isKan).length;
+  if (kanCount === 4) {
+    globalYakumans.push({ name: '四杠子', mult: 1 });
+  }
+
+  const decomps = getStandardDecompositions([...counts], openGroups);
+
+  // 检查四面子一雀头专属役满（可与全局役满复合叠加为多倍役满！）
+  let bestYakumanList: { name: string; mult: number }[] = [...globalYakumans];
+  let bestYakumanMult = globalYakumans.reduce((s, item) => s + item.mult, 0);
+
+  for (const d of decomps) {
+    const list = [...globalYakumans];
+    const koutsuList = d.melds.filter((m) => m.type === 'koutsu');
+
+    // 四暗刻 / 四暗刻单骑
+    const allClosedKoutsu = koutsuList.filter((m) => m.isClosed).length;
+    if (isMenzen && allClosedKoutsu === 4) {
+      if (d.pairKind === winTile.kind) {
+        list.push({ name: '四暗刻单骑', mult: 2 });
+      } else if (isTsumo) {
+        list.push({ name: '四暗刻', mult: 1 });
+      }
+    }
+
+    // 大三元
+    const dragonKoutsu = koutsuList.filter((m) => m.kind >= 31 && m.kind <= 33).length;
+    if (dragonKoutsu === 3) {
+      list.push({ name: '大三元', mult: 1 });
+    }
+
+    // 大四喜 / 小四喜
+    const windKoutsu = koutsuList.filter((m) => m.kind >= 27 && m.kind <= 30).length;
+    const isWindPair = d.pairKind >= 27 && d.pairKind <= 30;
+    if (windKoutsu === 4) {
+      list.push({ name: '大四喜', mult: 2 });
+    } else if (windKoutsu === 3 && isWindPair) {
+      list.push({ name: '小四喜', mult: 1 });
+    }
+
+    const mult = list.reduce((s, item) => s + item.mult, 0);
+    if (mult > bestYakumanMult) {
+      bestYakumanMult = mult;
+      bestYakumanList = list;
+    }
+  }
+
+  if (bestYakumanMult > 0) {
+    return makeFinalEvaluation(
+      bestYakumanList.map((item) => ({ name: item.name, han: item.mult * 13 })),
+      bestYakumanMult * 13,
+      true,
+      8000 * bestYakumanMult,
+      buildYakumanLabel(bestYakumanMult),
+    );
+  }
+
+  // === 2. 常规役种与精准符数计算 ===
   const baseYaku: YakuEntry[] = [];
-  if (isRiichi && isMenzen) baseYaku.push({ name: '立直', han: 1 });
+  if (isRiichi && isMenzen) {
+    baseYaku.push(isDoubleRiichi ? { name: '两立直', han: 2 } : { name: '立直', han: 1 });
+  }
   if (isRiichi && isMenzen && isIppatsu) baseYaku.push({ name: '一发', han: 1 });
   if (isTsumo && isMenzen) baseYaku.push({ name: '门前清自摸和', han: 1 });
   if (isRinshan && isTsumo) baseYaku.push({ name: '岭上开花', han: 1 });
@@ -621,56 +859,105 @@ export function evaluateHandWin(params: {
   // 混一色 / 清一色（副露减 1 番）
   const presentSuits = new Set<number>();
   let hasHonors = false;
+  let hasTerminals = false;
   for (const t of allTiles) {
     if (t.kind >= 27) hasHonors = true;
-    else presentSuits.add(Math.floor(t.kind / 9));
+    else {
+      presentSuits.add(Math.floor(t.kind / 9));
+      if (isPureTerminal(t.kind)) hasTerminals = true;
+    }
   }
   if (presentSuits.size === 1) {
     if (hasHonors) baseYaku.push({ name: '混一色', han: isMenzen ? 3 : 2 });
     else baseYaku.push({ name: '清一色', han: isMenzen ? 6 : 5 });
   }
 
-  const openGroups = melds.map(openMeldToGroup);
-  const kanCount = openGroups.filter((g) => g.isKan).length;
+  // 混老头（全幺九字牌且兼含老头与字牌；对对和与七对子均适用）
+  const isHonroutou =
+    hasHonors && hasTerminals && allTiles.every((t) => isTerminalOrHonor(t.kind));
+  if (isHonroutou) {
+    baseYaku.push({ name: '混老头', han: 2 });
+  }
 
-  let bestYaku: YakuEntry[] = [];
-  let bestHan = 0;
-  let bestIsYakuman = false;
+  // 提前算好宝牌（用于在不同拆法之间比较最终得分最高者）
+  let doraCount = 0;
+  let redCount = 0;
+  for (const t of allTiles) {
+    for (const dk of doraKinds) {
+      if (t.kind === dk) doraCount++;
+    }
+    if (t.isRed) redCount++;
+  }
+  const totalDoraHan = doraCount + redCount;
 
-  const decomps = getStandardDecompositions([...counts], openGroups);
+  let bestCandidate: {
+    yaku: YakuEntry[];
+    han: number;
+    fu: number;
+    basePoints: number;
+    tierLabel: string;
+  } | null = null;
+
+  const considerCandidate = (yakuNoDora: YakuEntry[], fu: number) => {
+    const yakuHan = yakuNoDora.reduce((sum, item) => sum + item.han, 0);
+    if (yakuHan <= 0) return; // 无役不可和
+    const yaku = [...yakuNoDora];
+    if (doraCount > 0) yaku.push({ name: '宝牌', han: doraCount });
+    if (redCount > 0) yaku.push({ name: '赤宝牌', han: redCount });
+    const totalHan = yakuHan + totalDoraHan;
+    const { basePoints, tierLabel } = calcBasePointsForRegular(totalHan, fu);
+
+    if (
+      !bestCandidate ||
+      basePoints > bestCandidate.basePoints ||
+      (basePoints === bestCandidate.basePoints && totalHan > bestCandidate.han) ||
+      (basePoints === bestCandidate.basePoints &&
+        totalHan === bestCandidate.han &&
+        fu > bestCandidate.fu)
+    ) {
+      bestCandidate = { yaku, han: totalHan, fu, basePoints, tierLabel };
+    }
+  };
+
   for (const d of decomps) {
     const y = [...baseYaku];
     const koutsuList = d.melds.filter((m) => m.type === 'koutsu');
     const shuntsuList = d.melds.filter((m) => m.type === 'shuntsu');
 
-    // 四杠子（役满）
-    if (kanCount === 4) {
-      bestYaku = [{ name: '四杠子', han: 13 }];
-      bestHan = 13;
-      bestIsYakuman = true;
-      break;
-    }
-
-    // 暗刻计数（手牌内暗刻 + 暗杠；非自摸荣和顺便凑成的手牌刻子不算暗刻）
+    // 暗刻计数（手牌内暗刻 + 暗杠；非自摸荣和顺便凑成的手牌刻子不算暗刻，除非和牌张也可解释为雀头或暗顺）
     let closedKoutsu = koutsuList.filter((m) => m.isClosed).length;
-    if (
-      !isTsumo &&
-      koutsuList.some((m) => m.isClosed && !m.isKan && m.kind === winTile.kind) &&
-      d.pairKind !== winTile.kind
-    ) {
+    const ronTouchesClosedKoutsu =
+      !isTsumo && koutsuList.some((m) => m.isClosed && !m.isKan && m.kind === winTile.kind);
+    const ronCanAvoidKoutsu =
+      d.pairKind === winTile.kind ||
+      shuntsuList.some(
+        (m) => m.isClosed && winTile.kind >= m.kind && winTile.kind <= m.kind + 2,
+      );
+    if (ronTouchesClosedKoutsu && !ronCanAvoidKoutsu) {
       closedKoutsu -= 1;
-    }
-
-    if (closedKoutsu === 4 && isMenzen) {
-      bestYaku = [{ name: '四暗刻', han: 13 }];
-      bestHan = 13;
-      bestIsYakuman = true;
-      break;
     }
 
     if (kanCount === 3) y.push({ name: '三杠子', han: 2 });
     if (koutsuList.length === 4) y.push({ name: '对对和', han: 2 });
     if (closedKoutsu >= 3) y.push({ name: '三暗刻', han: 2 });
+
+    // 三色同刻（万/筒/索同数字刻子各一）
+    for (let n = 0; n <= 8; n++) {
+      if (
+        koutsuList.some((m) => m.kind === n) &&
+        koutsuList.some((m) => m.kind === 9 + n) &&
+        koutsuList.some((m) => m.kind === 18 + n)
+      ) {
+        y.push({ name: '三色同刻', han: 2 });
+        break;
+      }
+    }
+
+    // 小三元（2 组三元刻 + 1 组三元雀头）
+    const dragonKoutsu = koutsuList.filter((m) => m.kind >= 31 && m.kind <= 33).length;
+    if (dragonKoutsu === 2 && d.pairKind >= 31 && d.pairKind <= 33) {
+      y.push({ name: '小三元', han: 2 });
+    }
 
     // 役牌（门清与副露均有效）
     for (const m of koutsuList) {
@@ -682,6 +969,7 @@ export function evaluateHandWin(params: {
     }
 
     // 平和（仅门前清）
+    let isPinfu = false;
     const isValuablePair =
       d.pairKind === seatWindKind ||
       d.pairKind === roundWindKind ||
@@ -693,7 +981,10 @@ export function evaluateHandWin(params: {
         const isRightRyanmen = winTile.kind === m.kind + 2 && num !== 0;
         return isLeftRyanmen || isRightRyanmen;
       });
-      if (hasRyanmen) y.push({ name: '平和', han: 1 });
+      if (hasRyanmen) {
+        isPinfu = true;
+        y.push({ name: '平和', han: 1 });
+      }
     }
 
     // 一杯口 / 两杯口（仅门前清）
@@ -735,7 +1026,7 @@ export function evaluateHandWin(params: {
       }
     }
 
-    // 混全带幺九（副露 1 番）
+    // 纯全带幺九 / 混全带幺九（需含顺子，避免与混老头重复）
     const allGroupsHaveTerminal =
       isTerminalOrHonor(d.pairKind) &&
       d.melds.every((m) =>
@@ -743,28 +1034,33 @@ export function evaluateHandWin(params: {
           ? isTerminalOrHonor(m.kind)
           : m.kind % 9 === 0 || m.kind % 9 === 6,
       );
-    if (allGroupsHaveTerminal && shuntsuList.length > 0 && hasHonors) {
-      y.push({ name: '混全带幺九', han: isMenzen ? 2 : 1 });
+    if (allGroupsHaveTerminal && shuntsuList.length > 0) {
+      if (!hasHonors) {
+        y.push({ name: '纯全带幺九', han: isMenzen ? 3 : 2 });
+      } else {
+        y.push({ name: '混全带幺九', han: isMenzen ? 2 : 1 });
+      }
     }
 
-    const hanSum = y.reduce((sum, item) => sum + item.han, 0);
-    if (hanSum > bestHan) {
-      bestHan = hanSum;
-      bestYaku = y;
-    }
+    const fu = computeStandardFu({
+      d,
+      winKind: winTile.kind,
+      isTsumo,
+      isMenzen,
+      isPinfu,
+      seatWindKind,
+      roundWindKind,
+    });
+    considerCandidate(y, fu);
   }
 
-  // 七对子分支（仅无副露）
-  if (!bestIsYakuman && melds.length === 0 && isChiitoiWin(counts)) {
+  // 七对子分支（仅无副露，固定 25 符）
+  if (melds.length === 0 && isChiitoiWin(counts)) {
     const y = [...baseYaku, { name: '七对子', han: 2 }];
-    const hanSum = y.reduce((sum, item) => sum + item.han, 0);
-    if (hanSum > bestHan) {
-      bestHan = hanSum;
-      bestYaku = y;
-    }
+    considerCandidate(y, 25);
   }
 
-  if (!bestIsYakuman && bestHan === 0) {
+  if (!bestCandidate) {
     return {
       valid: false,
       yaku: [],
@@ -777,85 +1073,18 @@ export function evaluateHandWin(params: {
     };
   }
 
-  if (!bestIsYakuman) {
-    let doraCount = 0;
-    let redCount = 0;
-    for (const t of allTiles) {
-      for (const dk of doraKinds) {
-        if (t.kind === dk) doraCount++;
-      }
-      if (t.isRed) redCount++;
-    }
-    if (doraCount > 0) bestYaku.push({ name: '宝牌', han: doraCount });
-    if (redCount > 0) bestYaku.push({ name: '赤宝牌', han: redCount });
-    bestHan += doraCount + redCount;
-  }
-
-  const isChiitoi = bestYaku.some((y) => y.name === '七对子');
-  const isPinfu = bestYaku.some((y) => y.name === '平和');
-  const fu = isChiitoi
-    ? 25
-    : isPinfu
-      ? isTsumo
-        ? 20
-        : 30
-      : kanCount > 0
-        ? 40
-        : isMenzen && !isTsumo
-          ? 40
-          : 30;
-
-  let basePoints = 0;
-  let tierLabel = `${bestHan} 番 ${fu} 符`;
-  if (bestIsYakuman || bestHan >= 13) {
-    basePoints = 8000;
-    tierLabel = bestIsYakuman ? '役满' : '累计役满';
-  } else if (bestHan >= 11) {
-    basePoints = 6000;
-    tierLabel = '三倍满';
-  } else if (bestHan >= 8) {
-    basePoints = 4000;
-    tierLabel = '倍满';
-  } else if (bestHan >= 6) {
-    basePoints = 3000;
-    tierLabel = '跳满';
-  } else if (bestHan >= 5 || (bestHan === 4 && fu >= 40) || (bestHan === 3 && fu >= 70)) {
-    basePoints = 2000;
-    tierLabel = '满贯';
-  } else {
-    basePoints = fu * Math.pow(2, bestHan + 2);
-    if (basePoints >= 2000) {
-      basePoints = 2000;
-      tierLabel = '满贯';
-    }
-  }
-
-  let totalPoints = 0;
-  let dealerPay = 0;
-  let nonDealerPay = 0;
-
-  if (isTsumo) {
-    if (isDealer) {
-      nonDealerPay = roundUp100(basePoints * 2);
-      dealerPay = nonDealerPay;
-      totalPoints = nonDealerPay * 3;
-    } else {
-      dealerPay = roundUp100(basePoints * 2);
-      nonDealerPay = roundUp100(basePoints);
-      totalPoints = dealerPay + nonDealerPay * 2;
-    }
-  } else {
-    totalPoints = roundUp100(basePoints * (isDealer ? 6 : 4));
-  }
-
-  return {
-    valid: true,
-    yaku: bestYaku,
-    totalHan: bestHan,
-    isYakuman: bestIsYakuman || bestHan >= 13,
-    tierLabel,
-    totalPoints,
-    dealerPay,
-    nonDealerPay,
+  const chosen = bestCandidate as {
+    yaku: YakuEntry[];
+    han: number;
+    fu: number;
+    basePoints: number;
+    tierLabel: string;
   };
+  return makeFinalEvaluation(
+    chosen.yaku,
+    chosen.han,
+    chosen.han >= 13,
+    chosen.basePoints,
+    chosen.tierLabel,
+  );
 }

@@ -2149,6 +2149,52 @@ button:focus-visible {
   gap: 2px;
 }
 
+.th-multiron-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.th-multiron-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f9fe;
+  border: 1px solid var(--ba-line);
+}
+
+.th-multiron-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  color: var(--ba-ink);
+}
+
+.th-multiron-head span {
+  font-weight: 800;
+  color: var(--ba-cyan-deep);
+}
+
+.th-multiron-yaku {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.th-multiron-yaku span {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #e6f2ff;
+  color: #0369a1;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
 .th-result-footer {
   display: flex;
   justify-content: flex-end;

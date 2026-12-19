@@ -30,6 +30,7 @@ import {
   createFullDeck,
   doraKindFromIndicator,
   isSimple,
+  isTerminalOrHonor,
   kindToLabel,
   shuffleDeck,
   sortTiles,
@@ -55,6 +56,8 @@ export interface PlayerRoundState {
   melds: OpenMeld[];
   discards: DiscardEntry[];
   isRiichi: boolean;
+  /** 第一巡无鸣牌直接立直（两立直 / W立直，2 番） */
+  isDoubleRiichi: boolean;
   ippatsuEligible: boolean;
   tempFuriten: boolean;
   /** 立直后错过荣和张导致的永久振听（持续至本局结束） */
@@ -111,6 +114,17 @@ export interface TenpaiHandReveal {
   waits: number[];
 }
 
+export interface MultiRonWinnerEntry {
+  winnerIndex: number;
+  winningHand: TileInstance[];
+  winningMelds: OpenMeld[];
+  yaku: YakuEntry[];
+  totalHan: number;
+  tierLabel: string;
+  baseWinPoints: number;
+  uraDoraIndicators: TileInstance[];
+}
+
 export interface RoundResult {
   type: 'tsumo' | 'ron' | 'draw';
   winnerIndex: number | null;
@@ -124,6 +138,8 @@ export interface RoundResult {
   baseWinPoints: number;
   pointDeltas: [number, number, number, number];
   tenpaiSeats: number[];
+  /** 一炮多响（双响 / 三响）时的全部和牌家明细（按点炮者下家顺位排列） */
+  multiRonEntries?: MultiRonWinnerEntry[];
   /** 荒牌流局时的听牌亮牌数据 */
   tenpaiHands?: TenpaiHandReveal[];
   /** 途中流局原因（如四杠散了） */
@@ -155,6 +171,8 @@ export interface MatchState {
   stillWaterTriggered: boolean;
   /** 庄家起手第 1 巡是否处于天和窗口 */
   isFirstDealerDraw: boolean;
+  /** 第一巡尚未发生任何吃/碰/杠（用于判定两立直、地和与九种九牌） */
+  uninterruptedFirstTurn: boolean;
   players: [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
   currentTurn: number;
   phase: RoundPhase;
@@ -340,6 +358,27 @@ export function getSelfKanOptions(state: MatchState, seatIndex: number): SelfKan
   return options;
 }
 
+/** 判定当前行动玩家是否满足「九种九牌」途中流局条件（第一巡无鸣牌且 14 张手牌含至少 9 种不同幺九字牌） */
+export function canDeclareKyuushuKyuuhai(state: MatchState, seatIndex: number): boolean {
+  if (state.phase !== 'awaiting_discard' || state.currentTurn !== seatIndex) return false;
+  if (!state.uninterruptedFirstTurn) return false;
+  const p = state.players[seatIndex];
+  if (p.discards.length > 0 || !p.drawnTile || p.melds.length > 0) return false;
+  const uniqueTerminals = new Set<number>();
+  for (const t of [...p.hand, p.drawnTile]) {
+    if (isTerminalOrHonor(t.kind)) {
+      uniqueTerminals.add(t.kind);
+    }
+  }
+  return uniqueTerminals.size >= 9;
+}
+
+/** 宣告九种九牌途中流局（庄家连庄、本场 +1、不计不听罚符） */
+export function declareKyuushuKyuuhai(state: MatchState, seatIndex: number): MatchState {
+  if (!canDeclareKyuushuKyuuhai(state, seatIndex)) return state;
+  return finishWithAbortiveDraw(state, '九种九牌（途中流局）');
+}
+
 export function evaluateTsumoFor(state: MatchState, seatIndex: number): WinEvaluation | null {
   const p = state.players[seatIndex];
   if (!p.drawnTile) return null;
@@ -357,11 +396,16 @@ export function evaluateTsumoFor(state: MatchState, seatIndex: number): WinEvalu
     winTile: p.drawnTile,
     isTsumo: true,
     isRiichi: p.isRiichi,
+    isDoubleRiichi: p.isDoubleRiichi,
     isIppatsu: p.ippatsuEligible,
     isLastTile: state.liveWall.length === 0 || isKoromoDomainFinalDraw,
     isRinshan: state.lastDrawWasRinshan,
     isChankan: false,
     isTenhou: state.isFirstDealerDraw && seatIndex === state.dealerIndex,
+    isChihou:
+      state.uninterruptedFirstTurn &&
+      p.discards.length === 0 &&
+      seatIndex !== state.dealerIndex,
     openTanyao: state.rules.openTanyao,
     isDealer: seatIndex === state.dealerIndex,
     seatWind: p.seatWind,
@@ -388,6 +432,7 @@ export function evaluateRonFor(
     winTile: discardedTile,
     isTsumo: false,
     isRiichi: p.isRiichi,
+    isDoubleRiichi: p.isDoubleRiichi,
     isIppatsu: p.ippatsuEligible,
     isLastTile: state.liveWall.length === 0 && !isChankan,
     isRinshan: false,
@@ -456,6 +501,7 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     melds: [] as OpenMeld[],
     discards: [] as DiscardEntry[],
     isRiichi: false,
+    isDoubleRiichi: false,
     ippatsuEligible: false,
     tempFuriten: false,
     riichiFuriten: false,
@@ -484,6 +530,7 @@ export function createNewMatch(seats: SeatedPlayer[], rules: RoomRules): MatchSt
     stillWaterRemainingRounds: 0,
     stillWaterTriggered: false,
     isFirstDealerDraw: true,
+    uninterruptedFirstTurn: true,
     players: initialPlayers,
     currentTurn: dealerIndex,
     phase: 'awaiting_discard',
@@ -625,6 +672,7 @@ export function dealRound(base: MatchState): MatchState {
     melds: [] as OpenMeld[],
     discards: [] as DiscardEntry[],
     isRiichi: false,
+    isDoubleRiichi: false,
     ippatsuEligible: false,
     tempFuriten: false,
     riichiFuriten: false,
@@ -654,6 +702,7 @@ export function dealRound(base: MatchState): MatchState {
     stillWaterRemainingRounds,
     stillWaterTriggered,
     isFirstDealerDraw: true,
+    uninterruptedFirstTurn: true,
     players,
     currentTurn: base.dealerIndex,
     phase: 'awaiting_discard',
@@ -845,6 +894,7 @@ export function performDiscard(
   let nextRiichiSticks = state.riichiSticks;
   let nextPoints = p.points;
   let nextIsRiichi = p.isRiichi;
+  let nextIsDoubleRiichi = p.isDoubleRiichi;
   let nextIppatsu = false;
   let nextToukaWelcome = p.toukaWelcomeActive;
   let nextCutIn = state.lastCutIn;
@@ -853,6 +903,7 @@ export function performDiscard(
     nextPoints -= 1000;
     nextRiichiSticks += 1;
     nextIsRiichi = true;
+    nextIsDoubleRiichi = state.uninterruptedFirstTurn && p.discards.length === 0;
     nextIppatsu = true;
 
     // 龙门渕透华【欢迎光临】：确定 4 番以上立直 -> 一发自摸概率大幅提升
@@ -891,6 +942,7 @@ export function performDiscard(
       },
     ],
     isRiichi: nextIsRiichi,
+    isDoubleRiichi: nextIsDoubleRiichi,
     ippatsuEligible: nextIppatsu,
     tempFuriten: false,
     forbiddenDiscardKinds: [],
@@ -906,7 +958,9 @@ export function performDiscard(
     lastDrawWasRinshan: false,
     isFirstDealerDraw: false,
     lastDiscard: { seatIndex, tile: discardedTile },
-    lastAnnouncement: declareRiichi ? makeAnnouncement(seatIndex, '立直！') : state.lastAnnouncement,
+    lastAnnouncement: declareRiichi
+      ? makeAnnouncement(seatIndex, nextIsDoubleRiichi ? '双立直！' : '立直！')
+      : state.lastAnnouncement,
     lastCutIn: nextCutIn,
   };
 
@@ -1248,6 +1302,7 @@ export function executeChi(state: MatchState, seatIndex: number, chiOptionId: st
     lastDiscard: null,
     pendingCallOffer: null,
     lastDrawWasRinshan: false,
+    uninterruptedFirstTurn: false,
     lastAnnouncement: makeAnnouncement(seatIndex, '吃！'),
   };
 }
@@ -1300,6 +1355,7 @@ export function executePon(state: MatchState, seatIndex: number): MatchState {
     lastDiscard: null,
     pendingCallOffer: null,
     lastDrawWasRinshan: false,
+    uninterruptedFirstTurn: false,
     lastAnnouncement: makeAnnouncement(seatIndex, '碰！'),
   };
 }
@@ -1346,6 +1402,7 @@ export function executeDaiminkan(state: MatchState, seatIndex: number): MatchSta
       ...state,
       players: nextPlayers,
       lastDiscard: null,
+      uninterruptedFirstTurn: false,
       lastAnnouncement: makeAnnouncement(seatIndex, '杠！'),
     },
     seatIndex,
@@ -1385,6 +1442,7 @@ export function executeSelfKan(state: MatchState, seatIndex: number, optionId: s
       {
         ...state,
         players: nextPlayers,
+        uninterruptedFirstTurn: false,
         lastAnnouncement: makeAnnouncement(seatIndex, '暗杠！'),
       },
       seatIndex,
@@ -1411,6 +1469,7 @@ export function executeSelfKan(state: MatchState, seatIndex: number, optionId: s
   const afterKakan: MatchState = {
     ...state,
     players: nextPlayers,
+    uninterruptedFirstTurn: false,
     lastAnnouncement: makeAnnouncement(seatIndex, '加杠！'),
   };
 
@@ -1498,27 +1557,54 @@ export function declareTsumo(state: MatchState, seatIndex: number): MatchState {
   };
 }
 
-export function declareRon(state: MatchState, winnerIndex: number): MatchState {
+/** 统一结算单人荣和 / 一炮双响 / 一炮三响（场上立直棒归头跳顺位最靠前的和牌家，本场按各和牌家计） */
+function settleRonWinners(state: MatchState, rawWinnerIndices: number[]): MatchState {
   const offer = state.pendingCallOffer;
   if (state.phase !== 'awaiting_call' || !offer) return state;
 
-  const evalRes = evaluateRonFor(state, winnerIndex, offer.tile, offer.isChankan);
-  if (!evalRes) return state;
+  // 按点炮者下家 -> 对家 -> 上家顺位（头跳顺序）排序并去重
+  const uniqueSorted = Array.from(new Set(rawWinnerIndices)).sort(
+    (a, b) => ((a - offer.fromSeatIndex + 4) % 4) - ((b - offer.fromSeatIndex + 4) % 4),
+  );
+
+  const entries: MultiRonWinnerEntry[] = [];
+  for (const wIdx of uniqueSorted) {
+    const evalRes = evaluateRonFor(state, wIdx, offer.tile, offer.isChankan);
+    if (!evalRes) continue;
+    const winner = state.players[wIdx];
+    entries.push({
+      winnerIndex: wIdx,
+      winningHand: sortTiles(winner.hand),
+      winningMelds: winner.melds,
+      yaku: evalRes.yaku,
+      totalHan: evalRes.totalHan,
+      tierLabel: evalRes.tierLabel,
+      baseWinPoints: evalRes.totalPoints,
+      uraDoraIndicators: winner.isRiichi ? getUraDoraIndicators(state) : [],
+    });
+  }
+
+  if (entries.length === 0) return state;
 
   const deltas: [number, number, number, number] = [0, 0, 0, 0];
   const honbaBonus = state.honba * 300;
   const riichiBonus = state.riichiSticks * 1000;
-  const pay = evalRes.totalPoints + honbaBonus;
 
-  deltas[offer.fromSeatIndex] = -pay;
-  deltas[winnerIndex] = pay + riichiBonus;
+  entries.forEach((entry, idx) => {
+    const pay = entry.baseWinPoints + honbaBonus;
+    deltas[offer.fromSeatIndex] -= pay;
+    deltas[entry.winnerIndex] += pay + (idx === 0 ? riichiBonus : 0);
+  });
 
   const nextPlayers = state.players.map((pl, i) => ({
     ...pl,
     points: pl.points + deltas[i],
   })) as [PlayerRoundState, PlayerRoundState, PlayerRoundState, PlayerRoundState];
 
-  const winner = state.players[winnerIndex];
+  const primary = entries[0];
+  const maxHan = Math.max(...entries.map((e) => e.totalHan));
+  const multiLabel =
+    entries.length === 2 ? '一炮双响' : entries.length >= 3 ? '一炮三响' : primary.tierLabel;
 
   return {
     ...state,
@@ -1528,22 +1614,37 @@ export function declareRon(state: MatchState, winnerIndex: number): MatchState {
     pendingCallOffer: null,
     lastResult: {
       type: 'ron',
-      winnerIndex,
+      winnerIndex: primary.winnerIndex,
       loserIndex: offer.fromSeatIndex,
       winTile: offer.tile,
-      winningHand: sortTiles(winner.hand),
-      winningMelds: winner.melds,
-      yaku: evalRes.yaku,
-      totalHan: evalRes.totalHan,
-      tierLabel: evalRes.tierLabel,
-      baseWinPoints: evalRes.totalPoints,
+      winningHand: primary.winningHand,
+      winningMelds: primary.winningMelds,
+      yaku: primary.yaku,
+      totalHan: maxHan,
+      tierLabel: multiLabel,
+      baseWinPoints: primary.baseWinPoints,
       pointDeltas: deltas,
-      tenpaiSeats: [winnerIndex],
+      tenpaiSeats: entries.map((e) => e.winnerIndex),
+      multiRonEntries: entries.length > 1 ? entries : undefined,
       doraIndicators: getActiveDoraIndicators(state),
-      uraDoraIndicators: winner.isRiichi ? getUraDoraIndicators(state) : [],
-      dealerContinues: winnerIndex === state.dealerIndex,
+      uraDoraIndicators: primary.uraDoraIndicators,
+      dealerContinues: entries.some((e) => e.winnerIndex === state.dealerIndex),
     },
   };
+}
+
+export function declareRon(state: MatchState, winnerIndex: number): MatchState {
+  const offer = state.pendingCallOffer;
+  if (state.phase !== 'awaiting_call' || !offer) return state;
+
+  // 若同时有其他 AI 也可荣和同一张牌，同步结算为一炮双响 / 三响
+  const allWinners = [
+    winnerIndex,
+    ...offer.options
+      .filter((o) => o.seatIndex !== winnerIndex && o.canRon && !state.players[o.seatIndex].isHuman)
+      .map((o) => o.seatIndex),
+  ];
+  return settleRonWinners(state, allWinners);
 }
 
 export function skipCallOffer(state: MatchState, seatIndex: number): MatchState {
@@ -1648,10 +1749,13 @@ export function resolveAiCallsOnOffer(state: MatchState): MatchState {
 
   const aiOpts = offer.options.filter((o) => !state.players[o.seatIndex].isHuman);
 
-  // 1. 荣和最高优先级
-  const aiRon = aiOpts.find((o) => o.canRon);
-  if (aiRon) {
-    return declareRon(state, aiRon.seatIndex);
+  // 1. 荣和最高优先级（支持 2 家或 3 家 AI 同时一炮多响）
+  const aiRons = aiOpts.filter((o) => o.canRon);
+  if (aiRons.length > 0) {
+    return settleRonWinners(
+      state,
+      aiRons.map((o) => o.seatIndex),
+    );
   }
 
   // 2. 碰 / 大明杠（宫永咲 AI 见大明杠必定开杠以发动岭上开花！）
