@@ -348,91 +348,112 @@ export default function App() {
       {showIntro && <IntroSplash onFinish={() => setShowIntro(false)} />}
       <div key={screen} className="saki-page-enter">
       {screen === 'lobby' && (
-        <main className="ba-lobby">
-          {/* 左侧：深青蓝 + 暖金和风雀庄角色展示卡 */}
-          <div className="ba-lobby-hero">
-            <CharacterPortrait
-              character={activeChar}
-              customUrl={customPortraits[activeChar.id]}
-              variant="hero"
-            />
-            <div className="ba-lobby-hero-plate">
-              <div className="ba-lobby-hero-top">
+        <main className="ba-lobby ba-lobby-centered">
+          {/* 顶部：《咲 -Saki-》徽章 + 标题 + 当前规则胶囊 */}
+          <div className="ba-lobby-brand is-centered">
+            <div className="ba-lobby-emblem" aria-hidden="true">
+              <span>咲</span>
+            </div>
+            <span className="ba-tag-en">清澄高校麻雀部 · SUPERPOWER RIICHI MAHJONG</span>
+            <h1>
+              咲 <span>-Saki-</span>
+            </h1>
+            <div className="ba-lobby-status-pills is-centered">
+              <span>{MATCH_LENGTH_LABELS[rules.matchLength]}</span>
+              <span>{rules.startingPoints.toLocaleString()} 点</span>
+              <span>{rules.enableSuperpowers ? '超能力开' : '纯日麻'}</span>
+              <span>AI：{AI_DIFFICULTY_LABELS[rules.aiDifficulty]}</span>
+            </div>
+          </div>
+
+          {/* 中部：精致小头像「当前出战角色铭牌」（点击直达雀士档案） */}
+          <button
+            type="button"
+            className="ba-lobby-char-strip"
+            onClick={() => {
+              unlockAudio();
+              playUiClick();
+              setScreen('characters');
+            }}
+          >
+            <div className="ba-lobby-char-avatar">
+              <CharacterPortrait
+                character={activeChar}
+                customUrl={customPortraits[activeChar.id]}
+                variant="avatar"
+              />
+            </div>
+            <div className="ba-lobby-char-info">
+              <div className="ba-lobby-char-top">
                 <span className="ba-school-chip">{activeChar.school}</span>
+                <strong>{activeChar.name}</strong>
                 <span className="ba-lobby-skill-chips">
                   {activeChar.abilities.map((ab) => (
                     <em key={ab.id}>【{ab.name}】</em>
                   ))}
                 </span>
               </div>
-              <h2>{activeChar.name}</h2>
               <p>{activeChar.quote}</p>
             </div>
-          </div>
+            <span className="ba-lobby-char-switch">切换角色 →</span>
+          </button>
 
-          {/* 右侧：《咲 -Saki-》清澄晴空 × 樱花斜切导航 */}
-          <div className="ba-lobby-menu">
-            <div className="ba-lobby-brand">
-              <span className="ba-tag-en">清澄高校麻雀部 · SUPERPOWER RIICHI MAHJONG</span>
-              <h1>
-                咲 <span>-Saki-</span>
-              </h1>
-              <div className="ba-lobby-status-pills">
-                <span>{MATCH_LENGTH_LABELS[rules.matchLength]}</span>
-                <span>{rules.startingPoints.toLocaleString()} 点</span>
-                <span>{rules.enableSuperpowers ? '超能力开' : '纯日麻'}</span>
-                <span>AI：{AI_DIFFICULTY_LABELS[rules.aiDifficulty]}</span>
+          {/* 底部：斜切动感主按钮 + 3 个功能入口 */}
+          <div className="ba-menu-stack is-centered">
+            <button
+              type="button"
+              className="ba-menu-primary"
+              onClick={handleStartMatch}
+            >
+              <div className="ba-menu-label">
+                <span className="ba-menu-en">MATCH START</span>
+                <strong>开始 AI 对局</strong>
               </div>
-            </div>
+              <Play size={28} />
+            </button>
 
-            <div className="ba-menu-stack">
+            <div className="ba-menu-row ba-menu-row-3">
               <button
                 type="button"
-                className="ba-menu-primary"
-                onClick={handleStartMatch}
+                className="ba-menu-tile"
+                onClick={() => {
+                  unlockAudio();
+                  playUiClick();
+                  setScreen('multiplayer');
+                }}
               >
-                <div className="ba-menu-label">
-                  <span className="ba-menu-en">MATCH START</span>
-                  <strong>开始 AI 对局</strong>
-                </div>
-                <Play size={26} />
+                <Wifi size={22} />
+                <strong>好友联机</strong>
+                <span>开房 / 房号同桌对战</span>
               </button>
 
-              <div className="ba-menu-row ba-menu-row-3">
-                <button
-                  type="button"
-                  className="ba-menu-tile"
-                  onClick={() => {
-                    unlockAudio();
-                    playUiClick();
-                    setScreen('multiplayer');
-                  }}
-                >
-                  <Wifi size={22} />
-                  <strong>好友联机</strong>
-                  <span>开房 / 房号同桌对战</span>
-                </button>
+              <button
+                type="button"
+                className="ba-menu-tile"
+                onClick={() => {
+                  unlockAudio();
+                  playUiClick();
+                  setScreen('characters');
+                }}
+              >
+                <Users size={22} />
+                <strong>雀士档案</strong>
+                <span>15 位角色 / 导入立绘</span>
+              </button>
 
-                <button
-                  type="button"
-                  className="ba-menu-tile"
-                  onClick={() => setScreen('characters')}
-                >
-                  <Users size={22} />
-                  <strong>雀士档案</strong>
-                  <span>15 位角色 / 导入立绘</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="ba-menu-tile"
-                  onClick={() => setScreen('rules')}
-                >
-                  <SlidersHorizontal size={22} />
-                  <strong>友人场规则</strong>
-                  <span>局数 / 赤宝 / AI 设定</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                className="ba-menu-tile"
+                onClick={() => {
+                  unlockAudio();
+                  playUiClick();
+                  setScreen('rules');
+                }}
+              >
+                <SlidersHorizontal size={22} />
+                <strong>友人场规则</strong>
+                <span>局数 / 赤宝 / AI 设定</span>
+              </button>
             </div>
           </div>
         </main>

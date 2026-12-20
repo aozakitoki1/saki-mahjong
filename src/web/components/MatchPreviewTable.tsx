@@ -1867,7 +1867,7 @@ export function MatchPreviewTable({
                   )}
                 {!hoveredStats && futureSightInfo && (
                   <span className="th-hint-pill is-ability">
-                    {futureSightInfo.isToki ? '一巡先' : '羁绊共鸣'} · 下巡将摸：
+                    {futureSightInfo.isToki ? '一巡先' : '无极天'} · 下巡将摸：
                     <strong>{futureSightInfo.nextLabel}</strong>
                     {futureSightInfo.secondLabel && ` → 再下巡：${futureSightInfo.secondLabel}`}
                     {bottomPlayer.tokiRewriteActive && '（已锁定二巡先改写）'}
@@ -1914,7 +1914,7 @@ export function MatchPreviewTable({
                   bottomPlayer.character.id === 'ryuuka' &&
                   !bottomPlayer.ryuukaResonanceActive && (
                     <span className="th-hint-pill is-ability">
-                      王牌底力生效中（后半程 / 落后≥6000 / 同桌园城寺怜觉醒羁绊共鸣）
+                      王牌底力生效中（开局35% / 逆风后盘85% / 同桌怜100%觉醒无极天）
                     </span>
                   )}
                 {riichiSelecting && !discardTenpaiPreview && (
@@ -2580,8 +2580,8 @@ export function MatchPreviewTable({
                 liveStatuses.push('王牌底力：全程稳健进张与自摸加成');
                 liveStatuses.push(
                   target.ryuukaResonanceActive
-                    ? `羁绊共鸣已觉醒（${target.ryuukaResonanceReason}）· 共享一巡先透视`
-                    : '羁绊共鸣：后半程 / 落后≥6000点 / 同桌园城寺怜自动觉醒',
+                    ? `无极天已觉醒（${target.ryuukaResonanceReason}）· 役满天资 + 一巡先`
+                    : '无极天：开局35% / 后半程或落后≥6000点 85% / 同桌怜 100%',
                 );
               } else if (cid === 'kei') {
                 liveStatuses.push(`亚军之势：当前 ${target.keiMomentum}/3 层（和牌+1，放铳-1）`);

@@ -513,9 +513,11 @@ button:focus-visible {
    二级页面顶部简洁栏
    ========================================================= */
 .ba-subpage {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  justify-content: center;
+  gap: clamp(18px, 2vh, 28px);
 }
 
 .ba-subpage-bar {
@@ -828,14 +830,195 @@ button:focus-visible {
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16);
 }
 
+/* 方案 A：居中对称启动页（无巨幅立绘，精致小头像铭牌条） */
+.ba-shell.is-lobby-theme .ba-lobby.ba-lobby-centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(26px, 3.2vh, 42px);
+  width: 100%;
+  max-width: min(980px, 92vw);
+  margin: 0 auto;
+}
+
+.ba-lobby-brand.is-centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.ba-lobby-emblem {
+  width: clamp(54px, 4.8vw, 72px);
+  height: clamp(54px, 4.8vw, 72px);
+  margin-bottom: clamp(14px, 1.5vh, 22px);
+  border-radius: 16px;
+  background: linear-gradient(145deg, #ffffff 0%, #fff1f7 100%);
+  border: 2.5px solid #ec4899;
+  box-shadow:
+    0 0 0 6px rgba(255, 255, 255, 0.78),
+    0 0 0 8px rgba(56, 189, 248, 0.36),
+    0 12px 28px rgba(14, 116, 200, 0.16);
+  display: grid;
+  place-items: center;
+  transform: rotate(45deg);
+}
+
+.ba-lobby-emblem span {
+  transform: rotate(-45deg);
+  font-family: 'Noto Serif SC', 'STLiti', serif;
+  font-size: clamp(1.7rem, 2.2vw, 2.35rem);
+  font-weight: 900;
+  color: #db2777;
+  line-height: 1;
+}
+
+.ba-lobby-status-pills.is-centered {
+  justify-content: center;
+}
+
+.ba-lobby-char-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.4vw, 20px);
+  padding: clamp(12px, 1.1vw, 18px) clamp(16px, 1.6vw, 24px);
+  border-radius: 16px;
+  border: 1.5px solid rgba(56, 189, 248, 0.42);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 12px 28px rgba(14, 116, 200, 0.1);
+  text-align: left;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ba-lobby-char-strip:hover {
+  transform: translateY(-2px);
+  border-color: #ec4899;
+  box-shadow: 0 14px 32px rgba(236, 72, 153, 0.16);
+}
+
+.ba-lobby-char-avatar {
+  position: relative;
+  width: clamp(64px, 5vw, 80px);
+  height: clamp(64px, 5vw, 80px);
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.45);
+  flex-shrink: 0;
+}
+
+.ba-lobby-char-avatar .ba-halo-glyph {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border-width: 2px;
+  font-size: 1.35rem;
+  transform: none;
+  box-shadow: none;
+}
+
+.ba-lobby-char-avatar .ba-portrait-placeholder {
+  padding-bottom: 0 !important;
+  justify-content: center;
+}
+
+.ba-lobby-char-avatar .ba-halo-glyph span {
+  transform: none;
+}
+
+.ba-lobby-char-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ba-lobby-char-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ba-lobby-char-top strong {
+  font-size: clamp(1.08rem, 1.25vw, 1.32rem);
+  color: #0f2947;
+}
+
+.ba-lobby-char-info p {
+  margin: 0;
+  font-size: clamp(0.8rem, 0.9vw, 0.96rem);
+  color: #4a6584;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ba-lobby-char-switch {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: clamp(0.76rem, 0.85vw, 0.9rem);
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ba-lobby-char-strip:hover .ba-lobby-char-switch {
+  background: #fce7f3;
+  color: #db2777;
+}
+
+.ba-menu-stack.is-centered {
+  width: 100%;
+}
+
 /* =========================================================
-   雀士档案（角色选择）
+   雀士档案（角色选择）— 精致紧凑侧栏立绘
    ========================================================= */
 .ba-roster-stage {
   display: grid;
-  grid-template-columns: minmax(300px, 0.88fr) minmax(0, 1.12fr);
-  gap: 24px;
+  grid-template-columns: clamp(280px, 21vw, 330px) minmax(0, 1fr);
+  gap: clamp(22px, 2.2vw, 34px);
   align-items: stretch;
+}
+
+.ba-roster-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ba-ai-slots-row.is-stacked {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.ba-ai-slots-row.is-stacked .ba-ai-slot-picker {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.ba-ai-slots-row.is-stacked .ba-ai-slot-picker span {
+  width: 38px;
+  flex-shrink: 0;
+}
+
+.ba-ai-slots-row.is-stacked .ba-ai-slot-picker select {
+  flex: 1;
+  min-width: 0;
+}
+
+.ba-primary-skew-btn.is-full {
+  width: 100%;
+  justify-content: center;
 }
 
 @media (max-width: 900px) {
@@ -846,26 +1029,41 @@ button:focus-visible {
 
 .ba-hero-portrait-card {
   position: relative;
-  height: clamp(500px, 76vh, 920px);
-  min-height: 460px;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  border-radius: 20px;
+  border-radius: 18px;
   overflow: hidden;
   background: var(--ba-surface);
-  border: 1px solid var(--ba-line);
+  border: 1.5px solid var(--ba-line);
   box-shadow: var(--ba-shadow-md);
 }
 
+.ba-hero-portrait-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: #eef6ff;
+}
+
+.ba-hero-portrait-media .ba-portrait-code {
+  display: none;
+}
+
+/* 轻微柔化小尺寸立绘与头像的细线边缘，降低生硬锐度感（不影响全屏原图灯箱） */
+.ba-hero-portrait-media .ba-portrait-img,
+.ba-student-thumb .ba-portrait-img,
+.ba-lobby-char-avatar .ba-portrait-img,
+.th-skill-modal-portrait .ba-portrait-img {
+  filter: blur(0.5px);
+}
+
 .ba-hero-overlay-info {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
-  z-index: 2;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(8px);
+  position: static;
+  padding: 14px 16px 16px;
+  background: #ffffff;
+  border-top: 1px solid var(--ba-line);
 }
 
 .ba-hero-title-name {
@@ -882,6 +1080,7 @@ button:focus-visible {
 .ba-roster-right {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 16px;
 }
 
@@ -1029,10 +1228,10 @@ button:focus-visible {
 .ba-student-card {
   display: flex;
   align-items: center;
-  gap: clamp(9px, 0.8vw, 14px);
-  padding: clamp(5px, 0.45vw, 8px) clamp(10px, 0.9vw, 14px) clamp(5px, 0.45vw, 8px) clamp(5px, 0.45vw, 8px);
-  min-height: clamp(54px, 4.4vw, 72px);
-  border-radius: 12px;
+  gap: clamp(10px, 0.9vw, 16px);
+  padding: clamp(6px, 0.55vw, 10px) clamp(12px, 1vw, 18px) clamp(6px, 0.55vw, 10px) clamp(6px, 0.55vw, 10px);
+  min-height: clamp(62px, 5vw, 84px);
+  border-radius: 13px;
   overflow: hidden;
   border: 2px solid var(--ba-line);
   background: var(--ba-surface);
@@ -1053,9 +1252,9 @@ button:focus-visible {
 
 .ba-student-thumb {
   position: relative;
-  width: clamp(44px, 3.6vw, 58px);
-  height: clamp(44px, 3.6vw, 58px);
-  border-radius: 9px;
+  width: clamp(48px, 4vw, 66px);
+  height: clamp(48px, 4vw, 66px);
+  border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
 }

@@ -74,21 +74,75 @@ export function CharacterSelectPanel({
       </header>
 
       <div className="ba-roster-stage">
-        {/* 左侧：大幅明亮立绘展示 */}
-        <div className="ba-hero-portrait-card">
-          <CharacterPortrait
-            character={activeChar}
-            customUrl={customPortraits[activeChar.id]}
-            variant="hero"
-          />
-          <div className="ba-hero-overlay-info">
-            <span className="ba-school-chip">{activeChar.school}</span>
-            <h3 className="ba-hero-title-name">{activeChar.name}</h3>
-            <p className="ba-hero-quote">{activeChar.quote}</p>
+        {/* 左侧栏：精致 3:4 小立绘 + AI 对手阵容 + 开始对局主按钮（左右等高饱满） */}
+        <div className="ba-roster-left">
+          <div className="ba-hero-portrait-card">
+            <div className="ba-hero-portrait-media">
+              <CharacterPortrait
+                character={activeChar}
+                customUrl={customPortraits[activeChar.id]}
+                variant="hero"
+              />
+            </div>
+            <div className="ba-hero-overlay-info">
+              <span className="ba-school-chip">{activeChar.school}</span>
+              <h3 className="ba-hero-title-name">{activeChar.name}</h3>
+              <p className="ba-hero-quote">{activeChar.quote}</p>
+            </div>
+          </div>
+
+          <div className="ba-ai-lineup-bar">
+            <div className="ba-ai-lineup-head">
+              <span>AI 对手阵容</span>
+              {hasCustomAi && (
+                <button
+                  type="button"
+                  className="ba-ai-reset-btn"
+                  onClick={() => onChangeAiOpponents(['random', 'random', 'random'])}
+                >
+                  <Shuffle size={13} /> 全部随机
+                </button>
+              )}
+            </div>
+            <div className="ba-ai-slots-row is-stacked">
+              {([0, 1, 2] as const).map((slotIdx) => {
+                const current = aiOpponents[slotIdx];
+                return (
+                  <label key={slotIdx} className="ba-ai-slot-picker">
+                    <span>AI {slotIdx + 1}</span>
+                    <select
+                      value={current}
+                      aria-label={`选择 AI ${slotIdx + 1} 角色`}
+                      onChange={(e) =>
+                        handleAiSlotChange(slotIdx, e.target.value as AiOpponentSlot)
+                      }
+                    >
+                      <option value="random">随机角色</option>
+                      {CHARACTERS.map((c) => {
+                        const takenBySelf = !rules.allowDuplicateAiCharacters && c.id === selectedId;
+                        const takenByOtherAi =
+                          !rules.allowDuplicateAiCharacters &&
+                          aiOpponents.some((other, i) => i !== slotIdx && other === c.id);
+                        return (
+                          <option
+                            key={c.id}
+                            value={c.id}
+                            disabled={takenBySelf || takenByOtherAi}
+                          >
+                            {c.name}
+                            {takenBySelf ? '（已选）' : takenByOtherAi ? '（已上场）' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* 右侧：技能卡片 + 6 人紧凑切换列表 */}
+        {/* 右侧：技能卡片 + 15 人宽敞头像网格 + 选定开始对局按钮（与左栏等高对齐） */}
         <div className="ba-roster-right">
           <div className="ba-ability-panel">
             <div className="ba-ability-header">
@@ -139,59 +193,8 @@ export function CharacterSelectPanel({
             })}
           </div>
 
-          {/* 自选 3 位 AI 对手（默认全部随机，方便专门约战测试各角色超能力） */}
-          <div className="ba-ai-lineup-bar">
-            <div className="ba-ai-lineup-head">
-              <span>AI 对手阵容</span>
-              {hasCustomAi && (
-                <button
-                  type="button"
-                  className="ba-ai-reset-btn"
-                  onClick={() => onChangeAiOpponents(['random', 'random', 'random'])}
-                >
-                  <Shuffle size={13} /> 全部随机
-                </button>
-              )}
-            </div>
-            <div className="ba-ai-slots-row">
-              {([0, 1, 2] as const).map((slotIdx) => {
-                const current = aiOpponents[slotIdx];
-                return (
-                  <label key={slotIdx} className="ba-ai-slot-picker">
-                    <span>AI {slotIdx + 1}</span>
-                    <select
-                      value={current}
-                      aria-label={`选择 AI ${slotIdx + 1} 角色`}
-                      onChange={(e) =>
-                        handleAiSlotChange(slotIdx, e.target.value as AiOpponentSlot)
-                      }
-                    >
-                      <option value="random">随机角色</option>
-                      {CHARACTERS.map((c) => {
-                        const takenBySelf = !rules.allowDuplicateAiCharacters && c.id === selectedId;
-                        const takenByOtherAi =
-                          !rules.allowDuplicateAiCharacters &&
-                          aiOpponents.some((other, i) => i !== slotIdx && other === c.id);
-                        return (
-                          <option
-                            key={c.id}
-                            value={c.id}
-                            disabled={takenBySelf || takenByOtherAi}
-                          >
-                            {c.name}
-                            {takenBySelf ? '（已选）' : takenByOtherAi ? '（已上场）' : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="ba-roster-footer">
-            <button type="button" className="ba-primary-skew-btn" onClick={onStartMatch}>
+            <button type="button" className="ba-primary-skew-btn is-full" onClick={onStartMatch}>
               <Play size={18} /> 选定「{activeChar.name}」开始对局
             </button>
           </div>

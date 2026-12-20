@@ -8,6 +8,7 @@ import {
   buildKomakiFortuneHandFromPool,
   buildKomakiYakuhaiHandFromPool,
   buildKuroDoraHandFromPool,
+  buildRyuukaMugenTenHandFromPool,
   buildSakiTwoPairsHandFromPool,
   buildTenhouHandFromPool,
   canSeeThroughMomokoStealth,
@@ -26,6 +27,7 @@ import {
   suppressOpponentDraw,
   swapDeepMountainTileToFront,
   swapEffectiveTileToFront,
+  swapRyuukaYakumanTileToFront,
   swapSafeTileToFront,
   swapWinningTileToFront,
   tryKomakiYakuhaiDrawSwap,
@@ -766,6 +768,18 @@ export function dealRound(base: MatchState): MatchState {
   const dealtHands: TileInstance[][] = [[], [], [], []];
 
   // 按 东 -> 南 -> 西 -> 北 座位顺位依次构建起手牌，严格遵守 136 张牌守恒
+  // 预先判定清水谷龙华本小局是否觉醒【无极天】（供起手役满坯子与播报共用同一次掷骰）
+  const ryuukaResBySeat = base.players.map((_, idx) =>
+    evaluateRyuukaResonance({
+      players: base.players,
+      seatIndex: idx,
+      matchLength: base.rules.matchLength,
+      roundWind: base.roundWind,
+      roundNumber: base.roundNumber,
+      rules: base.rules,
+    }),
+  );
+
   for (let offset = 0; offset < 4; offset++) {
     const seatIdx = (base.dealerIndex + offset) % 4;
     const p = base.players[seatIdx];
@@ -936,6 +950,27 @@ export function dealRound(base: MatchState): MatchState {
           );
         }
       }
+
+      // 清水谷龙华【无极天 · 役满天资】：觉醒后起手直接构建大三元 / 四暗刻 / 混一色强力坯子
+      const ryuukaRes = ryuukaResBySeat[seatIdx];
+      if (p.character.id === 'ryuuka' && ryuukaRes.active) {
+        const mugenHand = buildRyuukaMugenTenHandFromPool(
+          pool,
+          getSeatWindFor(seatIdx, base.dealerIndex),
+          base.roundWind,
+        );
+        if (mugenHand) {
+          dealtHands[seatIdx] = mugenHand;
+          if (!openingCutIn) {
+            openingCutIn = makeCutIn(
+              p,
+              `无极天 · ${ryuukaRes.reason}`,
+              '「无极天……连小学时就触碰到的那个境界，今天再一次降临吧！」',
+            );
+          }
+          continue;
+        }
+      }
     }
 
     dealtHands[seatIdx] = pool.splice(0, 13);
@@ -968,19 +1003,12 @@ export function dealRound(base: MatchState): MatchState {
   }
 
   const players = base.players.map((p, idx) => {
-    const ryuukaRes = evaluateRyuukaResonance({
-      players: base.players,
-      seatIndex: idx,
-      matchLength: base.rules.matchLength,
-      roundWind: base.roundWind,
-      roundNumber: base.roundNumber,
-      rules: base.rules,
-    });
+    const ryuukaRes = ryuukaResBySeat[idx];
     if (ryuukaRes.active && !openingCutIn) {
       openingCutIn = makeCutIn(
         p,
-        `羁绊共鸣 · ${ryuukaRes.reason}`,
-        '「怜在看着我呢……千里山的大将，绝对不会输！」',
+        `无极天 · ${ryuukaRes.reason}`,
+        '「无极天……今天，一定要赢下来！」',
       );
     }
     return {
@@ -1823,20 +1851,29 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
       }
     }
 
-    // Priority 3L：清水谷龙华（含真帆临摹）【王牌底力】&【羁绊共鸣】
+    // Priority 3L：清水谷龙华（含真帆临摹）【王牌底力】&【无极天 · 役满天资】
     if (!priorityHandled && effId === 'ryuuka') {
       if (p.ryuukaResonanceActive) {
-        if (waits.length > 0 && Math.random() < 0.55 * mastery) {
+        if (waits.length > 0 && Math.random() < 0.72 * mastery) {
           if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
-        } else if (waits.length === 0 && Math.random() < 0.45 * mastery) {
-          if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
+        } else if (waits.length === 0 && Math.random() < 0.65 * mastery) {
+          if (
+            swapRyuukaYakumanTileToFront(
+              p.hand,
+              p.melds,
+              nextWall,
+              p.seatWind,
+              state.roundWind,
+              reserveBottom,
+            )
+          ) {
             priorityHandled = true;
           }
         }
       } else {
-        if (waits.length > 0 && Math.random() < 0.3 * mastery) {
+        if (waits.length > 0 && Math.random() < 0.34 * mastery) {
           if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
-        } else if (waits.length === 0 && Math.random() < 0.28 * mastery) {
+        } else if (waits.length === 0 && Math.random() < 0.32 * mastery) {
           if (swapEffectiveTileToFront(p.hand, p.melds, nextWall, reserveBottom)) {
             priorityHandled = true;
           }
@@ -2481,19 +2518,30 @@ export function resolveAiCallsOnOffer(state: MatchState): MatchState {
             !(pl.character.id === 'mihoko' && pl.mihokoRightEyeOpen)
           ),
       );
-      if (!hasRiichiThreat) return false;
-      // 距离听牌 2 向听及以上时严格放弃吃碰明杠，保留手牌现物防守
-      return calculateShanten(pl.hand, pl.melds) >= 2;
+      // 面对他家立直时：除非碰完/吃完直接听牌，否则保留手牌现物防守（不再在 1~2 向听盲目鸣牌）
+      if (!hasRiichiThreat) {
+        // 若面对 2 副露以上或染手大牌的尾盘威胁，2 向听及以上也克制鸣牌
+        const hasBigOpenThreat = state.players.some(
+          (other) => other.seatIndex !== seatIndex && other.melds.length >= 2,
+        );
+        return (
+          hasBigOpenThreat &&
+          state.liveWall.length <= 28 &&
+          calculateShanten(pl.hand, pl.melds) >= 2
+        );
+      }
+      return calculateShanten(pl.hand, pl.melds) >= 1;
     };
 
     for (const opt of aiOpts) {
       const charId = state.players[opt.seatIndex].character.id;
       const skipForDefense = shouldSkipOpenCallForDefense(opt.seatIndex);
+      // 雀圣 / 进阶 AI：非宫永咲不再随意大明杠送新宝牌
       if (
         opt.canDaiminkan &&
         !skipForDefense &&
         ((state.rules.enableSuperpowers && charId === 'saki') ||
-          shouldAiCallPon(state, opt.seatIndex, offer.tile))
+          (!isSmartAi && shouldAiCallPon(state, opt.seatIndex, offer.tile)))
       ) {
         return executeDaiminkan(state, opt.seatIndex);
       }
@@ -2555,10 +2603,28 @@ export function decideAiAction(state: MatchState): AiDecision {
     return { type: 'tsumo', seatIndex };
   }
 
-  // 2. 可暗杠 / 加杠时开杠（宫永咲立直后只要能暗杠也必开杠岭上开花）
+  // 2. 可暗杠 / 加杠时开杠（雀圣/进阶 AI 面对他家立直时不乱开杠送新宝牌，宫永咲追岭上除外）
   const kanOpts = getSelfKanOptions(state, seatIndex);
+  const isSmartAiForKan =
+    state.rules.aiDifficulty === 'hard' || state.rules.aiDifficulty === 'master';
+  const oppHasRiichi = state.players.some(
+    (other) =>
+      other.seatIndex !== seatIndex &&
+      other.isRiichi &&
+      !(
+        state.rules.enableSuperpowers &&
+        (other.mahoCopiedCharId ?? other.character.id) === 'momoko' &&
+        p.character.id !== 'nodoka' &&
+        !(p.character.id === 'mihoko' && p.mihokoRightEyeOpen)
+      ),
+  );
+  const kanAllowedByDefense =
+    !isSmartAiForKan ||
+    !oppHasRiichi ||
+    (state.rules.enableSuperpowers && (p.character.id === 'saki' || p.komakiWarGodTurns > 0));
   if (
     kanOpts.length > 0 &&
+    kanAllowedByDefense &&
     (!p.isRiichi || (state.rules.enableSuperpowers && p.character.id === 'saki'))
   ) {
     return { type: 'self_kan', seatIndex, optionId: kanOpts[0].id };

@@ -970,7 +970,7 @@ export function applyTokiFutureRewriteDraw(
   return bestShanten < baseShanten;
 }
 
-/** 清水谷龙华【羁绊共鸣（怜的视线）】触发判定 */
+/** 清水谷龙华【无极天】触发判定（方案 A：普通开局 35%；后半程 / 落后≥6000 点 85%；同桌园城寺怜 100%） */
 export function evaluateRyuukaResonance(params: {
   players: readonly { character: { id: CharacterId }; points: number }[];
   seatIndex: number;
@@ -984,20 +984,205 @@ export function evaluateRyuukaResonance(params: {
     return { active: false, reason: '' };
   }
   if (players.some((p, i) => i !== seatIndex && p.character.id === 'toki')) {
-    return { active: true, reason: '同桌园城寺怜 · 膝枕羁绊' };
+    return { active: true, reason: '同桌园城寺怜 · 膝枕共鸣' };
   }
-  if (
+  const isLateRound =
     (matchLength === 'east' && roundWind === 'east' && roundNumber >= 3) ||
     roundWind === 'south' ||
-    roundWind === 'west'
-  ) {
-    return { active: true, reason: '后半程王牌觉醒' };
-  }
+    roundWind === 'west';
   const maxPts = Math.max(...players.map((p) => p.points));
-  if (maxPts - players[seatIndex].points >= 6000) {
-    return { active: true, reason: '落后逆转共鸣' };
+  const isBehind = maxPts - players[seatIndex].points >= 6000;
+  if (isLateRound) {
+    return Math.random() < 0.85
+      ? { active: true, reason: '后半程觉醒' }
+      : { active: false, reason: '' };
   }
-  return { active: false, reason: '' };
+  if (isBehind) {
+    return Math.random() < 0.85
+      ? { active: true, reason: '逆风觉醒' }
+      : { active: false, reason: '' };
+  }
+  return Math.random() < 0.35
+    ? { active: true, reason: '小学传承觉醒' }
+    : { active: false, reason: '' };
+}
+
+/**
+ * 清水谷龙华【无极天 · 役满天资】起手配牌：
+ * 从真实牌池中按三条高打点/役满路线（大三元、四暗刻、混一色/清一色）构建 13 张强力坯子。
+ */
+export function buildRyuukaMugenTenHandFromPool(
+  pool: TileInstance[],
+  seatWind: SeatWind,
+  roundWind: 'east' | 'south' | 'west',
+): TileInstance[] | null {
+  if (pool.length < 13) return null;
+  const picked: TileInstance[] = [];
+  const windKindMap: Record<SeatWind, number> = { east: 27, south: 28, west: 29, north: 30 };
+  const routeRoll = Math.random();
+
+  if (routeRoll < 0.38) {
+    // 路线 1：大三元 / 字一色坯子（优先凑三元牌暗刻或对子）
+    const dragons = [31, 32, 33];
+    for (let i = dragons.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [dragons[i], dragons[j]] = [dragons[j], dragons[i]];
+    }
+    for (let dIdx = 0; dIdx < dragons.length && picked.length <= 9; dIdx++) {
+      const k = dragons[dIdx];
+      const avail = pool.filter((t) => t.kind === k).length;
+      const take = dIdx === 0 && avail >= 3 ? 3 : avail >= 2 ? 2 : 0;
+      for (let c = 0; c < take; c++) {
+        const t = pullKindFromPool(pool, k);
+        if (t) picked.push(t);
+      }
+    }
+    const bonusWind = windKindMap[seatWind];
+    if (picked.length <= 11 && pool.filter((t) => t.kind === bonusWind).length >= 2) {
+      picked.push(pullKindFromPool(pool, bonusWind)!, pullKindFromPool(pool, bonusWind)!);
+    }
+    const m = pullRandomMeldFromPool(pool);
+    if (m && picked.length + m.length <= 13) picked.push(...m);
+  } else if (routeRoll < 0.72) {
+    // 路线 2：四暗刻 / 对对和坯子（1 组暗刻 + 3 组对子）
+    const shuffledKinds = Array.from({ length: 34 }, (_, i) => i);
+    for (let i = shuffledKinds.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledKinds[i], shuffledKinds[j]] = [shuffledKinds[j], shuffledKinds[i]];
+    }
+    let triplets = 0;
+    let pairs = 0;
+    for (const k of shuffledKinds) {
+      if (triplets >= 1 && pairs >= 3) break;
+      const avail = pool.filter((t) => t.kind === k).length;
+      if (triplets < 1 && avail >= 3 && picked.length <= 10) {
+        for (let c = 0; c < 3; c++) {
+          const t = pullKindFromPool(pool, k);
+          if (t) picked.push(t);
+        }
+        triplets++;
+      } else if (pairs < 3 && avail >= 2 && picked.length <= 11) {
+        for (let c = 0; c < 2; c++) {
+          const t = pullKindFromPool(pool, k);
+          if (t) picked.push(t);
+        }
+        pairs++;
+      }
+    }
+  } else {
+    // 路线 3：混一色 / 清一色高打点坯子
+    const suitBase = [0, 9, 18][Math.floor(Math.random() * 3)];
+    const suitMax = suitBase + 8;
+    const suitPair = pullRandomPairFromPool(pool, false);
+    if (suitPair && suitPair[0].kind >= suitBase && suitPair[0].kind <= suitMax) {
+      picked.push(...suitPair);
+    } else if (suitPair) {
+      pool.push(...suitPair);
+    }
+    const valuableHonor = Math.random() < 0.65 ? [31, 32, 33, windKindMap[roundWind]][Math.floor(Math.random() * 4)] : -1;
+    if (valuableHonor !== -1 && pool.filter((t) => t.kind === valuableHonor).length >= 2 && picked.length <= 10) {
+      picked.push(pullKindFromPool(pool, valuableHonor)!, pullKindFromPool(pool, valuableHonor)!);
+    }
+    while (picked.length < 11) {
+      const idx = pool.findIndex((t) => t.kind >= suitBase && t.kind <= suitMax);
+      if (idx === -1) break;
+      picked.push(pool.splice(idx, 1)[0]);
+    }
+  }
+
+  while (picked.length < 13 && pool.length > 0) {
+    picked.push(pool.shift()!);
+  }
+  return picked;
+}
+
+/**
+ * 清水谷龙华【无极天 · 役满天资】摸牌加速：
+ * 优先推进大三元/役牌刻子、四暗刻成刻与单花色混一色，否则回退标准有效进张。
+ */
+export function swapRyuukaYakumanTileToFront(
+  hand: TileInstance[],
+  melds: OpenMeld[],
+  liveWall: TileInstance[],
+  seatWind: SeatWind,
+  roundWind: 'east' | 'south' | 'west',
+  reserveBottom: boolean,
+): boolean {
+  if (liveWall.length <= 1) return false;
+  const maxIdx = reserveBottom ? liveWall.length - 2 : liveWall.length - 1;
+  if (maxIdx < 0) return false;
+
+  const counts = tilesToCounts(hand);
+  const windKindMap: Record<SeatWind, number> = { east: 27, south: 28, west: 29, north: 30 };
+  const dragonSet = new Set([31, 32, 33]);
+  const valuableHonorSet = new Set([31, 32, 33, windKindMap[seatWind], windKindMap[roundWind]]);
+
+  const swapWallIdxToFront = (idx: number): boolean => {
+    if (idx < 0 || idx > maxIdx) return false;
+    if (idx > 0) {
+      const picked = liveWall.splice(idx, 1)[0];
+      liveWall.unshift(picked);
+    }
+    return true;
+  };
+
+  // 1. 优先把已有三元/役牌对子凑成暗刻
+  const honorPairs = Array.from(valuableHonorSet).filter((k) => counts[k] === 2);
+  if (honorPairs.length > 0) {
+    const idx = liveWall.findIndex(
+      (t, i) => i <= maxIdx && honorPairs.includes(t.kind),
+    );
+    if (idx !== -1) return swapWallIdxToFront(idx);
+  }
+
+  // 2. 大三元倾向：若已有至少 1 组三元牌对子/刻子，优先摸入其他三元牌
+  const dragonGroups = [31, 32, 33].filter((k) => counts[k] >= 2).length;
+  if (dragonGroups >= 1) {
+    const idx = liveWall.findIndex(
+      (t, i) => i <= maxIdx && dragonSet.has(t.kind) && counts[t.kind] < 3,
+    );
+    if (idx !== -1) return swapWallIdxToFront(idx);
+  }
+
+  // 3. 四暗刻 / 对对和倾向：手牌已有 >= 2 组对子/刻子时优先给对子补第 3 张成刻
+  const allPairs: number[] = [];
+  for (let k = 0; k < 34; k++) {
+    if (counts[k] === 2) allPairs.push(k);
+  }
+  if (allPairs.length >= 2) {
+    const idx = liveWall.findIndex(
+      (t, i) => i <= maxIdx && allPairs.includes(t.kind),
+    );
+    if (idx !== -1) return swapWallIdxToFront(idx);
+  }
+
+  // 4. 混一色 / 清一色倾向：若某单一花色占比高，优先摸入该花色且不恶化向听的牌
+  const suitCounts = [0, 0, 0];
+  for (let k = 0; k < 27; k++) {
+    suitCounts[Math.floor(k / 9)] += counts[k];
+  }
+  const bestSuit = suitCounts.indexOf(Math.max(...suitCounts));
+  if (suitCounts[bestSuit] >= 6) {
+    const baseShanten = calculateShanten(hand, melds);
+    const minK = bestSuit * 9;
+    const maxK = minK + 8;
+    const idx = liveWall.findIndex((t, i) => {
+      if (i > maxIdx || t.kind < minK || t.kind > maxK) return false;
+      const tmp = [...hand, t];
+      let best = baseShanten + 1;
+      for (let d = 0; d < tmp.length; d++) {
+        const s = calculateShanten(
+          tmp.filter((_, j) => j !== d),
+          melds,
+        );
+        if (s < best) best = s;
+      }
+      return best <= baseShanten;
+    });
+    if (idx !== -1) return swapWallIdxToFront(idx);
+  }
+
+  return swapEffectiveTileToFront(hand, melds, liveWall, reserveBottom);
 }
 
 export type KomakiGodType = 'fortune' | 'yakuhai' | 'wargod' | 'sleep';
