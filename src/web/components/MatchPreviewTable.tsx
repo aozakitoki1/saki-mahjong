@@ -1889,7 +1889,7 @@ export function MatchPreviewTable({
                     <span className="th-hint-pill is-ability">
                       亚军之势 {bottomPlayer.keiMomentum}/3 层
                       {match.players.some((pl) => pl.seatIndex !== humanIndex && pl.isRiichi)
-                        ? ' · 不动心对攻+25%'
+                        ? ' · 不动心对攻 90%'
                         : ''}
                     </span>
                   )}
@@ -2587,7 +2587,7 @@ export function MatchPreviewTable({
                 liveStatuses.push(`亚军之势：当前 ${target.keiMomentum}/3 层（和牌+1，放铳-1）`);
                 liveStatuses.push(
                   match.players.some((pl) => pl.seatIndex !== target.seatIndex && pl.isRiichi)
-                    ? '不动心：生效中（对手立直，进张与自摸 +25%）'
+                    ? '不动心：生效中（对手立直，进张与自摸 90%）'
                     : '不动心：对手宣告立直时自动触发抗压对攻加成',
                 );
               } else if (cid === 'komaki') {

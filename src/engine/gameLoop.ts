@@ -1888,11 +1888,9 @@ export function drawForNextSeat(state: MatchState, nextSeatIndex: number): Match
       );
       const baseEffProb =
         p.keiMomentum >= 3 ? 0.55 : p.keiMomentum === 2 ? 0.42 : p.keiMomentum === 1 ? 0.25 : 0;
-      const effProb = Math.min(0.85, (baseEffProb + (anyOppRiichi ? 0.25 : 0)) * mastery);
-      const winProb = Math.min(
-        0.75,
-        ((p.keiMomentum >= 3 ? 0.38 : 0) + (anyOppRiichi ? 0.25 : 0)) * mastery,
-      );
+      const effProb = (anyOppRiichi ? Math.max(baseEffProb, 0.9) : baseEffProb) * mastery;
+      const baseWinProb = p.keiMomentum >= 3 ? 0.38 : 0;
+      const winProb = (anyOppRiichi ? Math.max(baseWinProb, 0.9) : baseWinProb) * mastery;
       if (waits.length > 0 && winProb > 0 && Math.random() < winProb) {
         if (swapWinningTileToFront(waits, nextWall, reserveBottom)) priorityHandled = true;
       } else if (waits.length === 0 && effProb > 0 && Math.random() < effProb) {
