@@ -104,7 +104,7 @@ const PORTRAIT_THEMES: Record<
   },
 };
 
-const EXTENSIONS = ['png', 'webp', 'jpg'] as const;
+const EXTENSIONS = ['webp', 'png', 'jpg'] as const;
 
 export function CharacterPortrait({
   character,

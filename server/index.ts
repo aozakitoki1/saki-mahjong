@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
@@ -690,9 +693,14 @@ function serveStaticOrStatus(req: http.IncomingMessage, res: http.ServerResponse
 
   const ext = path.extname(targetFile).toLowerCase();
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+  const isMediaAsset = relPath.startsWith('assets/media/');
   const isImmutableAsset =
-    targetFile !== indexPath && relPath.startsWith('assets/') && !relPath.startsWith('assets/media/');
-  const cacheControl = isImmutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache';
+    targetFile !== indexPath && relPath.startsWith('assets/') && !isMediaAsset;
+  const cacheControl = isImmutableAsset
+    ? 'public, max-age=31536000, immutable'
+    : isMediaAsset
+      ? 'public, max-age=86400'
+      : 'no-cache';
   const acceptEncoding = String(req.headers['accept-encoding'] ?? '');
 
   if (COMPRESSIBLE_EXTS.has(ext) && acceptEncoding.includes('gzip')) {
@@ -755,11 +763,82 @@ const heartbeatTimer = setInterval(() => {
 }, 25000);
 heartbeatTimer.unref?.();
 
+const DEFAULT_MEDIA_BUNDLE_URL =
+  'https://github.com/aozakitoki1/saki-mahjong/releases/download/media-v1/saki-media-v1.tar.gz';
+
+function downloadToFile(url: string, dest: string, redirectsLeft = 5): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const client = url.startsWith('https:') ? https : http;
+    const req = client.get(url, { timeout: 30000 }, (res) => {
+      const code = res.statusCode ?? 0;
+      if (code >= 300 && code < 400 && res.headers.location && redirectsLeft > 0) {
+        res.resume();
+        const nextUrl = new URL(res.headers.location, url).toString();
+        downloadToFile(nextUrl, dest, redirectsLeft - 1).then(resolve, reject);
+        return;
+      }
+      if (code !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${code}`));
+        return;
+      }
+      let bytes = 0;
+      const MAX_BYTES = 50 * 1024 * 1024;
+      const out = fs.createWriteStream(dest);
+      res.on('data', (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes > MAX_BYTES) {
+          req.destroy(new Error('Media bundle exceeded 50MB limit'));
+        }
+      });
+      res.pipe(out);
+      out.on('finish', () => out.close(() => resolve()));
+      out.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Download timed out')));
+    req.on('error', reject);
+  });
+}
+
+async function ensureRemoteMediaBundle(): Promise<void> {
+  const mediaDir = path.join(DIST_DIR, 'assets', 'media');
+  const hasLocalMedia =
+    fs.existsSync(path.join(mediaDir, 'avatars', 'saki.webp')) ||
+    fs.existsSync(path.join(mediaDir, 'avatars', 'saki.png'));
+  if (hasLocalMedia) {
+    console.log('[media] Local media assets already present.');
+    return;
+  }
+  const bundleUrl = process.env.MEDIA_BUNDLE_URL ?? DEFAULT_MEDIA_BUNDLE_URL;
+  if (!bundleUrl || bundleUrl === 'off') return;
+  const tmpArchive = path.join(os.tmpdir(), 'saki-media-bundle.tar.gz');
+  try {
+    console.log(`[media] Downloading remote media bundle from ${bundleUrl} ...`);
+    await downloadToFile(bundleUrl, tmpArchive);
+    fs.mkdirSync(mediaDir, { recursive: true });
+    await new Promise<void>((resolve, reject) => {
+      execFile('tar', ['-xzf', tmpArchive, '-C', mediaDir], (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+    console.log('[media] Remote media bundle extracted into dist/assets/media/ successfully.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[media] Skipped remote media bundle (${message}); using built-in fallbacks.`);
+  } finally {
+    fs.rmSync(tmpArchive, { force: true });
+  }
+}
+
 httpServer.listen(PORT, '0.0.0.0', () => {
   const hasDist = fs.existsSync(path.join(DIST_DIR, 'index.html'));
   console.log(
     `[saki-mahjong] Unified HTTP+WS server listening on http://0.0.0.0:${PORT} (ws: /ws, static dist: ${hasDist ? 'enabled' : 'not built'})`,
   );
+  if (hasDist) {
+    void ensureRemoteMediaBundle();
+  }
 });
 
 wss.on('connection', (ws) => {

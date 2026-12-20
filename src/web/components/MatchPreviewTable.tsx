@@ -2625,7 +2625,7 @@ export function MatchPreviewTable({
                       title="点击放大查看高清原图"
                       onClick={() =>
                         setZoomPortraitUrl(
-                          customPortraits[cid] ?? `/assets/media/portraits_full/${cid}.png`,
+                          customPortraits[cid] ?? `/assets/media/portraits_full/${cid}.webp`,
                         )
                       }
                     >
@@ -2708,12 +2708,22 @@ export function MatchPreviewTable({
                 src={zoomPortraitUrl}
                 alt="角色高清立绘原图"
                 onError={(e) => {
-                  const fallback =
-                    inspectedSeat !== null && match.players[inspectedSeat]
-                      ? `/assets/media/portraits/${match.players[inspectedSeat].character.id}.png`
-                      : '';
-                  if (fallback && e.currentTarget.getAttribute('src') !== fallback) {
-                    e.currentTarget.src = fallback;
+                  const cid =
+                    inspectedSeat !== null ? match.players[inspectedSeat]?.character.id : undefined;
+                  if (!cid) {
+                    setZoomPortraitUrl(null);
+                    return;
+                  }
+                  const curr = e.currentTarget.getAttribute('src') ?? '';
+                  const chain = [
+                    `/assets/media/portraits_full/${cid}.webp`,
+                    `/assets/media/portraits_full/${cid}.png`,
+                    `/assets/media/portraits/${cid}.webp`,
+                    `/assets/media/portraits/${cid}.png`,
+                  ];
+                  const idx = chain.indexOf(curr);
+                  if (idx !== -1 && idx + 1 < chain.length) {
+                    e.currentTarget.src = chain[idx + 1];
                   } else {
                     setZoomPortraitUrl(null);
                   }
