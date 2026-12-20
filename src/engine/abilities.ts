@@ -1007,9 +1007,353 @@ export function evaluateRyuukaResonance(params: {
     : { active: false, reason: '' };
 }
 
+const RYUUKA_KOKUSHI_KINDS = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33];
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function pullExactCountFromPool(
+  pool: TileInstance[],
+  kind: number,
+  count: number,
+): TileInstance[] | null {
+  const matching = pool.filter((t) => t.kind === kind).length;
+  if (matching < count) return null;
+  const out: TileInstance[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = pullKindFromPool(pool, kind);
+    if (t) out.push(t);
+  }
+  if (out.length !== count) {
+    pool.push(...out);
+    return null;
+  }
+  return out;
+}
+
+function pullSuitSequenceFromPool(
+  pool: TileInstance[],
+  excludedKinds: Set<number>,
+): TileInstance[] | null {
+  const starts: number[] = [];
+  for (const suitBase of [0, 9, 18]) {
+    for (let offset = 0; offset <= 6; offset++) {
+      starts.push(suitBase + offset);
+    }
+  }
+  for (const s of shuffleArray(starts)) {
+    if (excludedKinds.has(s) || excludedKinds.has(s + 1) || excludedKinds.has(s + 2)) continue;
+    const t1 = pullKindFromPool(pool, s);
+    const t2 = pullKindFromPool(pool, s + 1);
+    const t3 = pullKindFromPool(pool, s + 2);
+    if (t1 && t2 && t3) return [t1, t2, t3];
+    if (t1) pool.push(t1);
+    if (t2) pool.push(t2);
+    if (t3) pool.push(t3);
+  }
+  return null;
+}
+
+function pullSuitTaatsuFromPool(
+  pool: TileInstance[],
+  excludedKinds: Set<number>,
+): TileInstance[] | null {
+  const candidates: [number, number][] = [];
+  for (const suitBase of [0, 9, 18]) {
+    for (let offset = 1; offset <= 6; offset++) {
+      candidates.push([suitBase + offset, suitBase + offset + 1]);
+    }
+    for (let offset = 0; offset <= 7; offset += 7) {
+      candidates.push([suitBase + offset, suitBase + offset + 1]);
+    }
+  }
+  for (const [k1, k2] of shuffleArray(candidates)) {
+    if (excludedKinds.has(k1) || excludedKinds.has(k2)) continue;
+    const t1 = pullKindFromPool(pool, k1);
+    const t2 = pullKindFromPool(pool, k2);
+    if (t1 && t2) return [t1, t2];
+    if (t1) pool.push(t1);
+    if (t2) pool.push(t2);
+  }
+  return null;
+}
+
+function isIsolatedFromKinds(kind: number, existingKinds: Set<number>): boolean {
+  if (existingKinds.has(kind)) return false;
+  if (kind >= 27) return true;
+  const suitBase = Math.floor(kind / 9) * 9;
+  const rank = kind - suitBase;
+  for (let delta = -2; delta <= 2; delta++) {
+    const r = rank + delta;
+    if (r >= 0 && r <= 8 && existingKinds.has(suitBase + r)) return false;
+  }
+  return true;
+}
+
+function pullIsolatedFiller(
+  pool: TileInstance[],
+  usedKinds: Set<number>,
+  nonYaochuuOnly = false,
+): TileInstance | null {
+  const indices = shuffleArray(pool.map((_, i) => i));
+  for (const idx of indices) {
+    const k = pool[idx].kind;
+    if (nonYaochuuOnly && RYUUKA_KOKUSHI_KINDS.includes(k)) continue;
+    if (isIsolatedFromKinds(k, usedKinds)) {
+      return pool.splice(idx, 1)[0];
+    }
+  }
+  for (const idx of indices) {
+    const k = pool[idx].kind;
+    if (nonYaochuuOnly && RYUUKA_KOKUSHI_KINDS.includes(k)) continue;
+    if (!usedKinds.has(k)) {
+      return pool.splice(idx, 1)[0];
+    }
+  }
+  return null;
+}
+
+function tryBuildDaisangenShanten(
+  pool: TileInstance[],
+  targetShanten: 1 | 2,
+): TileInstance[] | null {
+  const picked: TileInstance[] = [];
+  const dragons = shuffleArray([31, 32, 33]);
+  const countsNeeded = targetShanten === 1 ? [3, 3, 2] : [3, 2, 2];
+  for (let i = 0; i < 3; i++) {
+    const chunk = pullExactCountFromPool(pool, dragons[i], countsNeeded[i]);
+    if (!chunk) {
+      pool.push(...picked);
+      return null;
+    }
+    picked.push(...chunk);
+  }
+  const used = new Set<number>([31, 32, 33]);
+
+  // 1 组非三元牌雀头/对子（优先数牌便于搭子隔离）
+  const pairCandidates = shuffleArray(Array.from({ length: 34 }, (_, k) => k)).filter(
+    (k) => !used.has(k),
+  );
+  let pairAdded = false;
+  for (const k of pairCandidates) {
+    const pair = pullExactCountFromPool(pool, k, 2);
+    if (pair) {
+      picked.push(...pair);
+      used.add(k);
+      pairAdded = true;
+      break;
+    }
+  }
+  if (!pairAdded) {
+    pool.push(...picked);
+    return null;
+  }
+
+  // 1 组隔离两面/边张搭子
+  const taatsuExclude = new Set<number>();
+  for (const k of used) {
+    if (k < 27) {
+      const sb = Math.floor(k / 9) * 9;
+      for (let d = -2; d <= 2; d++) {
+        const nk = k + d;
+        if (nk >= sb && nk <= sb + 8) taatsuExclude.add(nk);
+      }
+    } else {
+      taatsuExclude.add(k);
+    }
+  }
+  const taatsu = pullSuitTaatsuFromPool(pool, taatsuExclude);
+  if (!taatsu) {
+    pool.push(...picked);
+    return null;
+  }
+  picked.push(...taatsu);
+  for (const t of taatsu) used.add(t.kind);
+
+  // 1 张（一向听）或 2 张（两向听）隔离孤张
+  const fillerCount = targetShanten === 1 ? 1 : 2;
+  for (let i = 0; i < fillerCount; i++) {
+    const f = pullIsolatedFiller(pool, used);
+    if (!f) {
+      pool.push(...picked);
+      return null;
+    }
+    picked.push(f);
+    used.add(f.kind);
+  }
+  if (picked.length !== 13 || calculateShanten(picked) !== targetShanten) {
+    pool.push(...picked);
+    return null;
+  }
+  return picked;
+}
+
+function tryBuildSuuankouShanten(
+  pool: TileInstance[],
+  targetShanten: 1 | 2,
+): TileInstance[] | null {
+  const picked: TileInstance[] = [];
+  const used = new Set<number>();
+  const allKinds = shuffleArray(Array.from({ length: 34 }, (_, k) => k));
+  const tripNeed = targetShanten === 1 ? 2 : 1;
+  const pairNeed = targetShanten === 1 ? 3 : 4;
+  let trips = 0;
+  let pairs = 0;
+
+  for (const k of allKinds) {
+    if (trips >= tripNeed) break;
+    const chunk = pullExactCountFromPool(pool, k, 3);
+    if (chunk) {
+      picked.push(...chunk);
+      used.add(k);
+      trips++;
+    }
+  }
+  for (const k of allKinds) {
+    if (pairs >= pairNeed) break;
+    if (used.has(k)) continue;
+    const chunk = pullExactCountFromPool(pool, k, 2);
+    if (chunk) {
+      picked.push(...chunk);
+      used.add(k);
+      pairs++;
+    }
+  }
+  if (trips < tripNeed || pairs < pairNeed) {
+    pool.push(...picked);
+    return null;
+  }
+
+  const fillerCount = targetShanten === 1 ? 1 : 2;
+  for (let i = 0; i < fillerCount; i++) {
+    const f = pullIsolatedFiller(pool, used);
+    if (!f) {
+      pool.push(...picked);
+      return null;
+    }
+    picked.push(f);
+    used.add(f.kind);
+  }
+  // 四暗刻两向听（1暗刻+4对子+2孤张）虽然七对子向听为1，但标准/四暗刻向听严格为2，不能被误拒
+  const sh = calculateShanten(picked);
+  if (picked.length !== 13 || sh < 1 || sh > targetShanten) {
+    pool.push(...picked);
+    return null;
+  }
+  return picked;
+}
+
+function tryBuildFourWindsShanten(
+  pool: TileInstance[],
+  seatWind: SeatWind,
+  roundWind: 'east' | 'south' | 'west',
+  targetShanten: 1 | 2,
+): TileInstance[] | null {
+  const picked: TileInstance[] = [];
+  const windKindMap: Record<SeatWind, number> = { east: 27, south: 28, west: 29, north: 30 };
+  const preferred = Array.from(
+    new Set([windKindMap[seatWind], windKindMap[roundWind], ...shuffleArray([27, 28, 29, 30])]),
+  );
+  const countsNeeded = targetShanten === 1 ? [3, 3, 2, 1] : [3, 2, 2, 1];
+  for (let i = 0; i < 4; i++) {
+    const chunk = pullExactCountFromPool(pool, preferred[i], countsNeeded[i]);
+    if (!chunk) {
+      pool.push(...picked);
+      return null;
+    }
+    picked.push(...chunk);
+  }
+  const used = new Set<number>([27, 28, 29, 30]);
+
+  const meld = pullSuitSequenceFromPool(pool, used);
+  if (!meld) {
+    pool.push(...picked);
+    return null;
+  }
+  picked.push(...meld);
+  for (const t of meld) used.add(t.kind);
+
+  const fillerCount = targetShanten === 1 ? 1 : 2;
+  for (let i = 0; i < fillerCount; i++) {
+    const f = pullIsolatedFiller(pool, used);
+    if (!f) {
+      pool.push(...picked);
+      return null;
+    }
+    picked.push(f);
+    used.add(f.kind);
+  }
+  if (picked.length !== 13 || calculateShanten(picked) !== targetShanten) {
+    pool.push(...picked);
+    return null;
+  }
+  return picked;
+}
+
+function tryBuildKokushiShanten(
+  pool: TileInstance[],
+  targetShanten: 1 | 2,
+): TileInstance[] | null {
+  const picked: TileInstance[] = [];
+  const uniqueNeed = targetShanten === 1 ? 11 : 10;
+  const shuffledYaochuu = shuffleArray(RYUUKA_KOKUSHI_KINDS);
+  const chosenKinds: number[] = [];
+
+  for (const k of shuffledYaochuu) {
+    if (chosenKinds.length >= uniqueNeed) break;
+    const t = pullKindFromPool(pool, k);
+    if (t) {
+      picked.push(t);
+      chosenKinds.push(k);
+    }
+  }
+  if (chosenKinds.length < uniqueNeed) {
+    pool.push(...picked);
+    return null;
+  }
+
+  let paired = false;
+  for (const k of shuffleArray(chosenKinds)) {
+    const dup = pullKindFromPool(pool, k);
+    if (dup) {
+      picked.push(dup);
+      paired = true;
+      break;
+    }
+  }
+  if (!paired) {
+    pool.push(...picked);
+    return null;
+  }
+
+  const used = new Set<number>(chosenKinds);
+  const fillerCount = targetShanten === 1 ? 1 : 2;
+  for (let i = 0; i < fillerCount; i++) {
+    const f = pullIsolatedFiller(pool, used, true);
+    if (!f) {
+      pool.push(...picked);
+      return null;
+    }
+    picked.push(f);
+    used.add(f.kind);
+  }
+  if (picked.length !== 13 || calculateShanten(picked) !== targetShanten) {
+    pool.push(...picked);
+    return null;
+  }
+  return picked;
+}
+
 /**
  * 清水谷龙华【无极天 · 役满天资】起手配牌：
- * 从真实牌池中按三条高打点/役满路线（大三元、四暗刻、混一色/清一色）构建 13 张强力坯子。
+ * 从真实牌池中严格构建 13 张役满一向听或两向听手牌（大三元 / 四暗刻 / 四喜和 / 国士无双）。
+ * 所有失败尝试都会将牌完整归还牌池，保证 136 张牌绝对守恒。
  */
 export function buildRyuukaMugenTenHandFromPool(
   pool: TileInstance[],
@@ -1017,88 +1361,36 @@ export function buildRyuukaMugenTenHandFromPool(
   roundWind: 'east' | 'south' | 'west',
 ): TileInstance[] | null {
   if (pool.length < 13) return null;
-  const picked: TileInstance[] = [];
-  const windKindMap: Record<SeatWind, number> = { east: 27, south: 28, west: 29, north: 30 };
-  const routeRoll = Math.random();
+  const preferredShanten: 1 | 2 = Math.random() < 0.5 ? 1 : 2;
+  const shantenOrder: (1 | 2)[] = preferredShanten === 1 ? [1, 2] : [2, 1];
+  const routes = shuffleArray<('daisangen' | 'suuankou' | 'winds' | 'kokushi')>([
+    'daisangen',
+    'suuankou',
+    'winds',
+    'kokushi',
+  ]);
 
-  if (routeRoll < 0.38) {
-    // 路线 1：大三元 / 字一色坯子（优先凑三元牌暗刻或对子）
-    const dragons = [31, 32, 33];
-    for (let i = dragons.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [dragons[i], dragons[j]] = [dragons[j], dragons[i]];
-    }
-    for (let dIdx = 0; dIdx < dragons.length && picked.length <= 9; dIdx++) {
-      const k = dragons[dIdx];
-      const avail = pool.filter((t) => t.kind === k).length;
-      const take = dIdx === 0 && avail >= 3 ? 3 : avail >= 2 ? 2 : 0;
-      for (let c = 0; c < take; c++) {
-        const t = pullKindFromPool(pool, k);
-        if (t) picked.push(t);
+  for (const targetShanten of shantenOrder) {
+    for (const route of routes) {
+      let hand: TileInstance[] | null = null;
+      if (route === 'daisangen') {
+        hand = tryBuildDaisangenShanten(pool, targetShanten);
+      } else if (route === 'suuankou') {
+        hand = tryBuildSuuankouShanten(pool, targetShanten);
+      } else if (route === 'winds') {
+        hand = tryBuildFourWindsShanten(pool, seatWind, roundWind, targetShanten);
+      } else {
+        hand = tryBuildKokushiShanten(pool, targetShanten);
       }
-    }
-    const bonusWind = windKindMap[seatWind];
-    if (picked.length <= 11 && pool.filter((t) => t.kind === bonusWind).length >= 2) {
-      picked.push(pullKindFromPool(pool, bonusWind)!, pullKindFromPool(pool, bonusWind)!);
-    }
-    const m = pullRandomMeldFromPool(pool);
-    if (m && picked.length + m.length <= 13) picked.push(...m);
-  } else if (routeRoll < 0.72) {
-    // 路线 2：四暗刻 / 对对和坯子（1 组暗刻 + 3 组对子）
-    const shuffledKinds = Array.from({ length: 34 }, (_, i) => i);
-    for (let i = shuffledKinds.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffledKinds[i], shuffledKinds[j]] = [shuffledKinds[j], shuffledKinds[i]];
-    }
-    let triplets = 0;
-    let pairs = 0;
-    for (const k of shuffledKinds) {
-      if (triplets >= 1 && pairs >= 3) break;
-      const avail = pool.filter((t) => t.kind === k).length;
-      if (triplets < 1 && avail >= 3 && picked.length <= 10) {
-        for (let c = 0; c < 3; c++) {
-          const t = pullKindFromPool(pool, k);
-          if (t) picked.push(t);
-        }
-        triplets++;
-      } else if (pairs < 3 && avail >= 2 && picked.length <= 11) {
-        for (let c = 0; c < 2; c++) {
-          const t = pullKindFromPool(pool, k);
-          if (t) picked.push(t);
-        }
-        pairs++;
-      }
-    }
-  } else {
-    // 路线 3：混一色 / 清一色高打点坯子
-    const suitBase = [0, 9, 18][Math.floor(Math.random() * 3)];
-    const suitMax = suitBase + 8;
-    const suitPair = pullRandomPairFromPool(pool, false);
-    if (suitPair && suitPair[0].kind >= suitBase && suitPair[0].kind <= suitMax) {
-      picked.push(...suitPair);
-    } else if (suitPair) {
-      pool.push(...suitPair);
-    }
-    const valuableHonor = Math.random() < 0.65 ? [31, 32, 33, windKindMap[roundWind]][Math.floor(Math.random() * 4)] : -1;
-    if (valuableHonor !== -1 && pool.filter((t) => t.kind === valuableHonor).length >= 2 && picked.length <= 10) {
-      picked.push(pullKindFromPool(pool, valuableHonor)!, pullKindFromPool(pool, valuableHonor)!);
-    }
-    while (picked.length < 11) {
-      const idx = pool.findIndex((t) => t.kind >= suitBase && t.kind <= suitMax);
-      if (idx === -1) break;
-      picked.push(pool.splice(idx, 1)[0]);
+      if (hand) return hand;
     }
   }
-
-  while (picked.length < 13 && pool.length > 0) {
-    picked.push(pool.shift()!);
-  }
-  return picked;
+  return null;
 }
 
 /**
  * 清水谷龙华【无极天 · 役满天资】摸牌加速：
- * 优先推进大三元/役牌刻子、四暗刻成刻与单花色混一色，否则回退标准有效进张。
+ * 优先推进国士无双、四喜和、大三元/役牌刻子与四暗刻成刻，否则回退标准有效进张。
  */
 export function swapRyuukaYakumanTileToFront(
   hand: TileInstance[],
@@ -1126,7 +1418,54 @@ export function swapRyuukaYakumanTileToFront(
     return true;
   };
 
-  // 1. 优先把已有三元/役牌对子凑成暗刻
+  // 0. 国士无双倾向：若门前清且幺九种数 >= 8，优先补缺幺九（或补雀头）
+  if (melds.length === 0) {
+    let uniqueYaochuu = 0;
+    let hasYaochuuPair = false;
+    const missingYaochuu: number[] = [];
+    for (const k of RYUUKA_KOKUSHI_KINDS) {
+      if (counts[k] >= 1) uniqueYaochuu++;
+      else missingYaochuu.push(k);
+      if (counts[k] >= 2) hasYaochuuPair = true;
+    }
+    if (uniqueYaochuu >= 8) {
+      if (missingYaochuu.length > 0) {
+        const idx = liveWall.findIndex(
+          (t, i) => i <= maxIdx && missingYaochuu.includes(t.kind),
+        );
+        if (idx !== -1) return swapWallIdxToFront(idx);
+      }
+      if (!hasYaochuuPair) {
+        const idx = liveWall.findIndex(
+          (t, i) => i <= maxIdx && RYUUKA_KOKUSHI_KINDS.includes(t.kind) && counts[t.kind] === 1,
+        );
+        if (idx !== -1) return swapWallIdxToFront(idx);
+      }
+    }
+  }
+
+  // 1. 四喜和倾向：若东南西北合计 >= 6 张或已有多组风牌对子/刻子，优先凑风牌
+  const windKinds = [27, 28, 29, 30];
+  const windTotal = windKinds.reduce((sum, k) => sum + counts[k], 0);
+  const windGroups = windKinds.filter((k) => counts[k] >= 2).length;
+  if (windTotal >= 6 || windGroups >= 2) {
+    const windNeedTriplet = windKinds.filter((k) => counts[k] === 2);
+    if (windNeedTriplet.length > 0) {
+      const idx = liveWall.findIndex(
+        (t, i) => i <= maxIdx && windNeedTriplet.includes(t.kind),
+      );
+      if (idx !== -1) return swapWallIdxToFront(idx);
+    }
+    const windNeedPair = windKinds.filter((k) => counts[k] === 1);
+    if (windNeedPair.length > 0) {
+      const idx = liveWall.findIndex(
+        (t, i) => i <= maxIdx && windNeedPair.includes(t.kind),
+      );
+      if (idx !== -1) return swapWallIdxToFront(idx);
+    }
+  }
+
+  // 2. 优先把已有三元/役牌对子凑成暗刻
   const honorPairs = Array.from(valuableHonorSet).filter((k) => counts[k] === 2);
   if (honorPairs.length > 0) {
     const idx = liveWall.findIndex(
@@ -1135,7 +1474,7 @@ export function swapRyuukaYakumanTileToFront(
     if (idx !== -1) return swapWallIdxToFront(idx);
   }
 
-  // 2. 大三元倾向：若已有至少 1 组三元牌对子/刻子，优先摸入其他三元牌
+  // 3. 大三元倾向：若已有至少 1 组三元牌对子/刻子，优先摸入其他三元牌
   const dragonGroups = [31, 32, 33].filter((k) => counts[k] >= 2).length;
   if (dragonGroups >= 1) {
     const idx = liveWall.findIndex(
@@ -1144,7 +1483,7 @@ export function swapRyuukaYakumanTileToFront(
     if (idx !== -1) return swapWallIdxToFront(idx);
   }
 
-  // 3. 四暗刻 / 对对和倾向：手牌已有 >= 2 组对子/刻子时优先给对子补第 3 张成刻
+  // 4. 四暗刻 / 对对和倾向：手牌已有 >= 2 组对子/刻子时优先给对子补第 3 张成刻
   const allPairs: number[] = [];
   for (let k = 0; k < 34; k++) {
     if (counts[k] === 2) allPairs.push(k);

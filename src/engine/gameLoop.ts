@@ -951,7 +951,7 @@ export function dealRound(base: MatchState): MatchState {
         }
       }
 
-      // 清水谷龙华【无极天 · 役满天资】：觉醒后起手直接构建大三元 / 四暗刻 / 混一色强力坯子
+      // 清水谷龙华【无极天 · 役满天资】：觉醒后起手直接构建役满一向听或两向听（大三元/四暗刻/四喜和/国士无双）
       const ryuukaRes = ryuukaResBySeat[seatIdx];
       if (p.character.id === 'ryuuka' && ryuukaRes.active) {
         const mugenHand = buildRyuukaMugenTenHandFromPool(

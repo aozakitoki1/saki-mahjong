@@ -2580,7 +2580,7 @@ export function MatchPreviewTable({
                 liveStatuses.push('王牌底力：全程稳健进张与自摸加成');
                 liveStatuses.push(
                   target.ryuukaResonanceActive
-                    ? `无极天已觉醒（${target.ryuukaResonanceReason}）· 役满天资 + 一巡先`
+                    ? `无极天已觉醒（${target.ryuukaResonanceReason}）· 役满一向听/两向听 + 一巡先`
                     : '无极天：开局35% / 后半程或落后≥6000点 85% / 同桌怜 100%',
                 );
               } else if (cid === 'kei') {
