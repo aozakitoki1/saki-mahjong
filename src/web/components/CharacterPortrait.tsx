@@ -114,23 +114,24 @@ export function CharacterPortrait({
 }: CharacterPortraitProps) {
   const [extIndex, setExtIndex] = useState(0);
   const [localFailed, setLocalFailed] = useState(false);
-  /** avatar 变体优先查找独立 /assets/media/avatars/{id}.*，不存在时自动回退到立绘并放大裁切头部特写 */
-  const [avatarDirDone, setAvatarDirDone] = useState(variant !== 'avatar');
+  /** avatar / card 变体优先查找独立 /assets/media/avatars/{id}.*，不存在时自动回退到立绘并裁切头部特写 */
+  const preferAvatar = variant === 'avatar' || variant === 'card';
+  const [avatarDirDone, setAvatarDirDone] = useState(!preferAvatar);
 
   useEffect(() => {
     setExtIndex(0);
     setLocalFailed(false);
-    setAvatarDirDone(variant !== 'avatar');
-  }, [character.id, customUrl, customAvatarUrl, variant]);
+    setAvatarDirDone(!preferAvatar);
+  }, [character.id, customUrl, customAvatarUrl, preferAvatar]);
 
   const theme = PORTRAIT_THEMES[character.id];
   const usingDedicatedAvatar =
-    variant === 'avatar' && (Boolean(customAvatarUrl) || !avatarDirDone);
+    preferAvatar && (Boolean(customAvatarUrl) || !avatarDirDone);
 
   const candidateSrc =
-    variant === 'avatar' && customAvatarUrl
+    preferAvatar && customAvatarUrl
       ? customAvatarUrl
-      : variant === 'avatar' && !avatarDirDone
+      : preferAvatar && !avatarDirDone
         ? `/assets/media/avatars/${character.id}.${EXTENSIONS[extIndex]}`
         : customUrl
           ? customUrl
@@ -139,12 +140,12 @@ export function CharacterPortrait({
             : undefined;
 
   const handleImgError = () => {
-    if (variant === 'avatar' && customAvatarUrl) {
+    if (preferAvatar && customAvatarUrl) {
       setAvatarDirDone(true);
       setExtIndex(0);
       return;
     }
-    if (variant === 'avatar' && !avatarDirDone) {
+    if (preferAvatar && !avatarDirDone) {
       if (extIndex + 1 < EXTENSIONS.length) {
         setExtIndex((prev) => prev + 1);
       } else {
@@ -165,7 +166,7 @@ export function CharacterPortrait({
   };
 
   const imgClassName =
-    variant === 'avatar' && !usingDedicatedAvatar
+    preferAvatar && !usingDedicatedAvatar
       ? 'ba-portrait-img is-avatar-headcrop'
       : 'ba-portrait-img';
 

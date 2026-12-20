@@ -1,16 +1,29 @@
 /**
- * 纯代码 Web Audio 麻将音效合成器（零音频文件，完全符合 AGENTS.md 规范）
- * - 麻将出牌「啪」声、摸牌轻擦声、立直棒落桌声
- * - 吃 / 碰 / 杠 拍子木与牌击声
- * - 六角色超能力发动专属音色
- * - 自摸 / 荣和（按番数区分普通 / 满贯 / 役满）与流局音效
+ * 混合式麻将音效引擎（优先加载本地实录免版权 SFX，缺失时自动无缝回退 Web Audio 合成）
+ * - 本地实录素材路径：public/assets/media/sfx/（已被 .gitignore 排除，不进入 Git）
+ *   - discard.wav / stick.wav：OpenGameArt CC0（经 pwmarcz/autotable）
+ *   - tile_place.wav / draw.wav / shuffle.mp3：Orange Free Sounds (CC BY-NC 4.0, Alexander)
+ * - 无实录文件时（例如 Render 线上版），自动回退纯代码 Web Audio 合成音色，零报错。
  */
 
 const STORAGE_MUTE_KEY = 'saki_mahjong_sound_muted';
 const STORAGE_VOL_KEY = 'saki_mahjong_sound_volume';
 
+type SfxKey = 'discard' | 'tile_place' | 'draw' | 'stick' | 'shuffle';
+
+const SFX_URLS: Record<SfxKey, string> = {
+  discard: '/assets/media/sfx/discard.wav',
+  tile_place: '/assets/media/sfx/tile_place.wav',
+  draw: '/assets/media/sfx/draw.wav',
+  stick: '/assets/media/sfx/stick.wav',
+  shuffle: '/assets/media/sfx/shuffle.mp3',
+};
+
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
+const sampleBuffers = new Map<SfxKey, AudioBuffer | null>();
+let preloadStarted = false;
+let discardToggle = 0;
 
 function readInitialMuted(): boolean {
   try {
@@ -48,7 +61,62 @@ function getAudioContext(): AudioContext | null {
   if (audioCtx.state === 'suspended') {
     void audioCtx.resume().catch(() => {});
   }
+  preloadSamples(audioCtx);
   return audioCtx;
+}
+
+function preloadSamples(ctx: AudioContext): void {
+  if (preloadStarted || typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  preloadStarted = true;
+  (Object.keys(SFX_URLS) as SfxKey[]).forEach((key) => {
+    void fetch(SFX_URLS[key])
+      .then(async (res) => {
+        if (!res.ok) {
+          sampleBuffers.set(key, null);
+          return;
+        }
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        // 防止 SPA fallback 把缺失文件返回成 index.html
+        if (ct.includes('text/html') || ct.includes('application/json')) {
+          sampleBuffers.set(key, null);
+          return;
+        }
+        const arr = await res.arrayBuffer();
+        if (arr.byteLength < 64) {
+          sampleBuffers.set(key, null);
+          return;
+        }
+        const decoded = await ctx.decodeAudioData(arr);
+        sampleBuffers.set(key, decoded);
+      })
+      .catch(() => {
+        sampleBuffers.set(key, null);
+      });
+  });
+}
+
+function playSample(
+  ctx: AudioContext,
+  key: SfxKey,
+  opts: {
+    volume?: number;
+    playbackRate?: number;
+    startOffset?: number;
+  } = {},
+): boolean {
+  const buf = sampleBuffers.get(key);
+  if (!buf) return false;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  if (opts.playbackRate !== undefined) {
+    src.playbackRate.value = opts.playbackRate;
+  }
+  const g = ctx.createGain();
+  g.gain.value = Math.max(0.0001, (opts.volume ?? 0.9) * masterVolume);
+  src.connect(g);
+  g.connect(ctx.destination);
+  src.start(ctx.currentTime + (opts.startOffset ?? 0));
+  return true;
 }
 
 function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -178,12 +246,39 @@ function playNoiseBurst(
   src.stop(now + opts.duration + 0.015);
 }
 
-/** 1. 出牌清脆「啪」声（三层合成：树脂瞬态 + 牌体共鸣 + 绒布桌面低频） */
+/** 1. 出牌清脆「啪」声（优先使用实录牌击声，自动随机微调音高更自然） */
 export function playTileDiscard(emphatic = false): void {
   const ctx = canPlay();
   if (!ctx) return;
   const jitter = 0.94 + Math.random() * 0.12;
   const boost = emphatic ? 1.28 : 1;
+
+  // 交替使用 discard / tile_place 实录采样并轻微叠加，避免机械重复感
+  const useDiscardPrimary = emphatic || discardToggle++ % 3 !== 2;
+  const playedPrimary = playSample(ctx, useDiscardPrimary ? 'discard' : 'tile_place', {
+    volume: (useDiscardPrimary ? 0.88 : 0.95) * (emphatic ? 1.18 : 1),
+    playbackRate: emphatic ? 0.95 : jitter,
+  });
+  if (playedPrimary) {
+    if (useDiscardPrimary) {
+      // 轻叠一点麻将塑料脆音边缘，让木桌/绒布质感更真实
+      playSample(ctx, 'tile_place', {
+        volume: emphatic ? 0.42 : 0.24,
+        playbackRate: jitter * 1.03,
+      });
+    }
+    if (emphatic) {
+      playTone(ctx, {
+        freq: 175,
+        endFreq: 72,
+        type: 'sine',
+        duration: 0.085,
+        volume: 0.22,
+        attack: 0.002,
+      });
+    }
+    return;
+  }
 
   // 树脂牌面脆响
   playNoiseBurst(ctx, {
@@ -216,11 +311,20 @@ export function playTileDiscard(emphatic = false): void {
   });
 }
 
-/** 2. 摸牌轻触与滑牌声 */
+/** 2. 摸牌轻触与滑牌声（优先实录轻拍采样） */
 export function playTileDraw(): void {
   const ctx = canPlay();
   if (!ctx) return;
   const jitter = 0.95 + Math.random() * 0.1;
+
+  if (
+    playSample(ctx, 'draw', {
+      volume: 0.46,
+      playbackRate: 0.96 + Math.random() * 0.09,
+    })
+  ) {
+    return;
+  }
 
   playNoiseBurst(ctx, {
     duration: 0.034,
@@ -248,25 +352,32 @@ export function playRiichi(): void {
 
   playTileDiscard(true);
 
-  // 立直棒弹跳两下
-  playTone(ctx, {
-    freq: 2750,
-    endFreq: 2100,
-    type: 'sine',
-    startOffset: 0.08,
-    duration: 0.035,
-    volume: 0.14,
-    attack: 0.001,
+  // 立直棒落桌：优先播放实录点棒/筹码声，缺失时回退合成双响
+  const playedStick = playSample(ctx, 'stick', {
+    volume: 0.9,
+    startOffset: 0.085,
+    playbackRate: 1.02,
   });
-  playTone(ctx, {
-    freq: 3250,
-    endFreq: 2500,
-    type: 'sine',
-    startOffset: 0.135,
-    duration: 0.028,
-    volume: 0.1,
-    attack: 0.001,
-  });
+  if (!playedStick) {
+    playTone(ctx, {
+      freq: 2750,
+      endFreq: 2100,
+      type: 'sine',
+      startOffset: 0.08,
+      duration: 0.035,
+      volume: 0.14,
+      attack: 0.001,
+    });
+    playTone(ctx, {
+      freq: 3250,
+      endFreq: 2500,
+      type: 'sine',
+      startOffset: 0.135,
+      duration: 0.028,
+      volume: 0.1,
+      attack: 0.001,
+    });
+  }
 
   // 凛冽和风双音
   playTone(ctx, {
@@ -287,20 +398,32 @@ export function playRiichi(): void {
   });
 }
 
-/** 4. 吃 / 碰 / 杠 鸣牌音效 */
+/** 4. 吃 / 碰 / 杠 鸣牌音效（实录双牌击打 + 节奏提示音） */
 export function playCall(kind: 'chi' | 'pon' | 'kan'): void {
   const ctx = canPlay();
   if (!ctx) return;
 
-  // 先来一声利落的麻将拍子木敲击
-  playNoiseBurst(ctx, {
-    duration: 0.03,
-    volume: 0.34,
-    filterType: 'bandpass',
-    freq: kind === 'kan' ? 1650 : 2100,
-    q: 2.2,
-    attack: 0.001,
+  // 实录牌击：模拟副露摆牌「嗒嗒」两下，缺失时回退噪声脉冲
+  const playedReal = playSample(ctx, 'tile_place', {
+    volume: kind === 'kan' ? 0.95 : 0.78,
+    playbackRate: kind === 'kan' ? 0.92 : 1.04,
   });
+  if (playedReal) {
+    playSample(ctx, 'discard', {
+      volume: kind === 'kan' ? 0.92 : 0.62,
+      startOffset: kind === 'kan' ? 0.055 : 0.048,
+      playbackRate: kind === 'kan' ? 0.9 : 1.02,
+    });
+  } else {
+    playNoiseBurst(ctx, {
+      duration: 0.03,
+      volume: 0.34,
+      filterType: 'bandpass',
+      freq: kind === 'kan' ? 1650 : 2100,
+      q: 2.2,
+      attack: 0.001,
+    });
+  }
 
   if (kind === 'chi') {
     playTone(ctx, { freq: 523.25, type: 'triangle', duration: 0.12, volume: 0.18 });
@@ -594,13 +717,19 @@ export function playWin(kind: 'tsumo' | 'ron', totalHan: number): void {
     playTileDiscard(true);
     playTone(ctx, { freq: 146.83, endFreq: 73.42, type: 'sine', duration: 0.24, volume: 0.32 });
   } else {
-    playNoiseBurst(ctx, {
-      duration: 0.045,
-      volume: 0.36,
-      filterType: 'bandpass',
-      freq: 2400,
-      q: 2.0,
-    });
+    if (
+      !playSample(ctx, 'discard', { volume: 1.05, playbackRate: 0.94 })
+    ) {
+      playNoiseBurst(ctx, {
+        duration: 0.045,
+        volume: 0.36,
+        filterType: 'bandpass',
+        freq: 2400,
+        q: 2.0,
+      });
+    } else {
+      playSample(ctx, 'tile_place', { volume: 0.52, startOffset: 0.018, playbackRate: 1.05 });
+    }
     playTone(ctx, { freq: 220, endFreq: 110, type: 'triangle', duration: 0.18, volume: 0.28 });
   }
 
@@ -693,4 +822,11 @@ export function playUiClick(): void {
     volume: 0.06,
     attack: 0.002,
   });
+}
+
+/** 10. 开局洗牌音效（仅在本地存在 shuffle.mp3 时播放） */
+export function playShuffle(): void {
+  const ctx = canPlay();
+  if (!ctx) return;
+  playSample(ctx, 'shuffle', { volume: 0.42, playbackRate: 1 });
 }

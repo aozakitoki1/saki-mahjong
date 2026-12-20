@@ -73,6 +73,7 @@ import {
   playCallPrompt,
   playDrawRound,
   playRiichi,
+  playShuffle,
   playSuperpower,
   playTileDiscard,
   playTileDraw,
@@ -226,6 +227,7 @@ export function MatchPreviewTable({
   const [armedTileId, setArmedTileId] = useState<string | null>(null);
   /** 局内点击立绘弹出的角色技能与实时状态速查窗口（seatIndex） */
   const [inspectedSeat, setInspectedSeat] = useState<number | null>(null);
+  const [zoomPortraitUrl, setZoomPortraitUrl] = useState<string | null>(null);
 
   /** 思考限时倒计时（仅当友人场规则选择 5+20 或 3+5 时启用） */
   const baseLimitSec =
@@ -269,12 +271,21 @@ export function MatchPreviewTable({
   const lastPlayedDrawIdRef = useRef<string | null>(null);
   const lastPlayedPromptIdRef = useRef<string | null>(null);
   const lastPlayedResultRef = useRef<MatchState['lastResult']>(null);
+  const lastPlayedRoundKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const onFirstGesture = () => unlockAudio();
     window.addEventListener('pointerdown', onFirstGesture, { once: true });
     return () => window.removeEventListener('pointerdown', onFirstGesture);
   }, []);
+
+  // 每开启新一小局时播放写实洗牌声（缺失音频文件时自动静默跳过）
+  useEffect(() => {
+    const roundKey = `${match.roundWind}-${match.roundNumber}-${match.honba}`;
+    if (lastPlayedRoundKeyRef.current === roundKey) return;
+    lastPlayedRoundKeyRef.current = roundKey;
+    playShuffle();
+  }, [match.roundWind, match.roundNumber, match.honba]);
 
   const handleToggleDoubleClick = () => {
     setDoubleClickDiscard((prev) => {
@@ -293,6 +304,7 @@ export function MatchPreviewTable({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setZoomPortraitUrl(null);
         setInspectedSeat(null);
         setArmedTileId(null);
         setRiichiSelecting(false);
@@ -2259,8 +2271,11 @@ export function MatchPreviewTable({
               )}
             </div>
           </div>
+        </div>
+      </main>
+      </div>
 
-          {/* 局末结算浮层 */}
+      {/* 局末结算 / 技能速查 / 终局排名浮层：移出 stageScale 缩放容器，保证 100% 原生清晰度与字体锐度 */}
           {match.phase === 'round_over' && match.lastResult && (
             <div className="th-result-backdrop" role="dialog" aria-label="本局结算">
               <div className="th-result-card">
@@ -2604,13 +2619,22 @@ export function MatchPreviewTable({
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="th-skill-modal-layout">
-                    {/* 左侧：独立完整大立绘展示框（后续放入完整立绘自动铺满不变形） */}
-                    <div className="th-skill-modal-portrait">
+                    {/* 左侧：独立完整大立绘展示框（点击可查看原图大图） */}
+                    <div
+                      className="th-skill-modal-portrait"
+                      title="点击放大查看高清原图"
+                      onClick={() =>
+                        setZoomPortraitUrl(
+                          customPortraits[cid] ?? `/assets/media/portraits_full/${cid}.png`,
+                        )
+                      }
+                    >
                       <CharacterPortrait
                         character={target.character}
                         customUrl={customPortraits[cid]}
                         variant="hero"
                       />
+                      <span className="th-portrait-zoom-tip">点击看原图</span>
                     </div>
 
                     {/* 右侧：角色信息、本局实时状态与完整技能说明 */}
@@ -2673,6 +2697,31 @@ export function MatchPreviewTable({
             );
           })()}
 
+          {zoomPortraitUrl && (
+            <div
+              className="th-portrait-lightbox"
+              role="dialog"
+              aria-label="立绘高清原图预览"
+              onClick={() => setZoomPortraitUrl(null)}
+            >
+              <img
+                src={zoomPortraitUrl}
+                alt="角色高清立绘原图"
+                onError={(e) => {
+                  const fallback =
+                    inspectedSeat !== null && match.players[inspectedSeat]
+                      ? `/assets/media/portraits/${match.players[inspectedSeat].character.id}.png`
+                      : '';
+                  if (fallback && e.currentTarget.getAttribute('src') !== fallback) {
+                    e.currentTarget.src = fallback;
+                  } else {
+                    setZoomPortraitUrl(null);
+                  }
+                }}
+              />
+            </div>
+          )}
+
           {/* 终局排名浮层 */}
           {match.phase === 'match_over' && (
             <div className="th-result-backdrop" role="dialog" aria-label="终局排名">
@@ -2726,9 +2775,6 @@ export function MatchPreviewTable({
               </div>
             </div>
           )}
-        </div>
-      </main>
-      </div>
     </div>
   );
 }
